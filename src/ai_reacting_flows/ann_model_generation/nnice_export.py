@@ -36,7 +36,8 @@ Layout (format_version 1), arrays with one row per point / cluster:
                       progvar: bounds (nb_clusters + 1): cluster i if bounds[i] <= c < bounds[i+1], with
                               c = (Yc - Yc_u) / (Yc_eq - Yc_u) clipped to [0, 1] (Yc: sum of pv_species,
                               u: unburnt, eq: HP equilibrium), c = 1 in the last cluster
-/check                reference values of NNInference on states taken in the validation data:
+/check                reference values of NNInference on states taken in the validation data (some mass
+                      fractions set to 0 or -1e-12, to check the clipping):
                         T [K], Y [-] (all species), dt [s], cluster, network_input_unscaled, network_input,
                         network_output, network_output_unscaled, Y_ANN_new [-] (network species at t+dt,
                         before element correction); kmeans: kmeans_features, kmeans_features_scaled;
@@ -184,7 +185,8 @@ def _check_states(nn):
     """States T [K] (n), Y [-] (n, n_species), dt [s] (n) taken in the validation data of each cluster
     (N_CHECK_PER_CLUSTER evenly spaced points), from the network inputs (inverse scaling and transform),
     and the cluster of the validation data they come from (n). Without N chemistry, Y_N2 = 1 - sum of
-    the other species."""
+    the other species. The validation data are already clipped: to check the clipping before the transforms,
+    the smallest network species of every third state is set to 0, and of the next one to -1e-12."""
 
     T, Y_ANN, dt, origin = [], [], [], []
 
@@ -205,6 +207,14 @@ def _check_states(nn):
             origin.append(np.full(len(idx), i_cluster))
 
     T, Y_ANN, dt, origin = np.concatenate(T), np.vstack(Y_ANN), np.concatenate(dt), np.concatenate(origin)
+
+    # Mass fractions below the clipping values (threshold for log, 0 for Box-Cox)
+    for p in range(len(T)):
+        k = np.argmin(Y_ANN[p])
+        if p % 3 == 0:
+            Y_ANN[p, k] = 0.0
+        elif p % 3 == 1:
+            Y_ANN[p, k] = -1.0e-12
 
     # All species of the mechanism
     Y = np.zeros((len(T), len(nn.spec_list_ref)))
