@@ -277,49 +277,13 @@ class NNInference():
             print(f"WARNING: networks trained with project_elements, used with yk_renormalization = {yk_renormalization} (not 3)")
             self.trained_with_projection = False
 
-        n = len(T)
-        dt = np.broadcast_to(dt, n)
-
-        # Species of the network (N2 removed if necessary)
-        cols_ANN = [self.spec_list_ref.index(spec) for spec in self.spec_list_ANN]
-
-        # Network input: [T, transformed species, (transformed dt)], as in LearningDatabase.process_database
-        # (tools/transforms.py). Species of log_excluded_species stay on a linear scale.
-        x_species_t = transforms.transform_species(Y[:, cols_ANN], self.spec_list_ANN, self.log_transform_X,
-                                                   self.threshold, self.lambda_bct, self.log_excluded_species)
-        log_state = np.column_stack([T, x_species_t])
-        if self.dt_var:
-            log_state = np.column_stack([log_state, transforms.transform_dt(dt)])
-
-        # Network species at t+dt, one network call per cluster
-        Y_ANN_new = np.empty((n, self.nb_species_ANN))
-        for i_cluster in np.unique(clusters):
-            idx = np.where(clusters == i_cluster)[0]
-
-            # input of NN
-            mean_X = self.Xscaler_list[i_cluster][:, 0]
-            std_X = self.Xscaler_list[i_cluster][:, 1]
-            NN_input = transforms.scale(log_state[idx], mean_X, std_X)
-
-            # Output predicted by ANN
-            NN_input = torch.tensor(NN_input, dtype=torch.float64).to(self.device)
-            with torch.no_grad():
-                NN_output = self.models_list[i_cluster](NN_input)
-            NN_output = NN_output.detach().cpu().numpy()
-
-            # Inverse scaling
-            mean_Y = self.Yscaler_list[i_cluster][:, 0]
-            std_Y = self.Yscaler_list[i_cluster][:, 1]
-            y_t = transforms.unscale(NN_output, mean_Y, std_Y)
-
-            # Mass fractions at t+dt (outputs as differences or not, in transformed space or not)
-            Y_ANN_new[idx] = transforms.output_to_Yk(x_species_t[idx], y_t, self.spec_list_ANN, self.output_omegas,
-                                                     self.log_transform_X, self.log_transform_Y, self.lambda_bct,
-                                                     self.log_excluded_species)
+        # Network species at t+dt
+        step = self.network_step(T, Y, dt, clusters)
 
         # All species: species not predicted (N2 without N chemistry) are unchanged
+        cols_ANN = [self.spec_list_ref.index(spec) for spec in self.spec_list_ANN]
         Y_new = Y.copy()
-        Y_new[:, cols_ANN] = Y_ANN_new
+        Y_new[:, cols_ANN] = step["Y_ANN_new"]
 
         # Conservation errors of the prediction, before element correction (hybrid ANN/CVODE model)
         e_sum = np.abs(Y_new.sum(axis=1) - 1.0)
@@ -340,6 +304,72 @@ class NNInference():
         T_new = self.temperature_after(T, Y, Y_new)
 
         return T_new, Y_new, e_sum, e_e
+
+
+    def network_step(self, T, Y, dt, clusters):
+        """Mass fractions at t+dt of the network species, from the networks of the clusters, with the
+        intermediate values of the step (used by advance, and by the NNICE export as reference values).
+
+        T: temperatures [K] (n), Y: mass fractions [-] (n, n_species) of all species of the mechanism,
+        dt: time step [s] (scalar or n), clusters: clusters (n) from attribute_clusters.
+
+        Returns a dict of arrays (n points in rows):
+            network_input_unscaled  [T, transformed species, (log dt)], before scaling (n, n_in)
+            network_input           scaled network input (n, n_in)
+            network_output          network output, scaled (n, n_out)
+            network_output_unscaled network output after inverse scaling (n, n_out)
+            Y_ANN_new               mass fractions at t+dt [-] of the network species (n, n_species_ANN)
+        """
+
+        n = len(T)
+        dt = np.broadcast_to(dt, n)
+
+        # Species of the network (N2 removed if necessary)
+        cols_ANN = [self.spec_list_ref.index(spec) for spec in self.spec_list_ANN]
+
+        # Network input: [T, transformed species, (transformed dt)], as in LearningDatabase.process_database
+        # (tools/transforms.py). Species of log_excluded_species stay on a linear scale.
+        x_species_t = transforms.transform_species(Y[:, cols_ANN], self.spec_list_ANN, self.log_transform_X,
+                                                   self.threshold, self.lambda_bct, self.log_excluded_species)
+        log_state = np.column_stack([T, x_species_t])
+        if self.dt_var:
+            log_state = np.column_stack([log_state, transforms.transform_dt(dt)])
+
+        # One network call per cluster
+        n_out = self.nb_species_ANN
+        step = {"network_input_unscaled": log_state,
+                "network_input": np.empty_like(log_state),
+                "network_output": np.empty((n, n_out)),
+                "network_output_unscaled": np.empty((n, n_out)),
+                "Y_ANN_new": np.empty((n, n_out))}
+
+        for i_cluster in np.unique(clusters):
+            idx = np.where(clusters == i_cluster)[0]
+
+            # input of NN
+            mean_X = self.Xscaler_list[i_cluster][:, 0]
+            std_X = self.Xscaler_list[i_cluster][:, 1]
+            NN_input = transforms.scale(log_state[idx], mean_X, std_X)
+
+            # Output predicted by ANN
+            with torch.no_grad():
+                NN_output = self.models_list[i_cluster](torch.tensor(NN_input, dtype=torch.float64).to(self.device))
+            NN_output = NN_output.detach().cpu().numpy()
+
+            # Inverse scaling
+            mean_Y = self.Yscaler_list[i_cluster][:, 0]
+            std_Y = self.Yscaler_list[i_cluster][:, 1]
+            y_t = transforms.unscale(NN_output, mean_Y, std_Y)
+
+            # Mass fractions at t+dt (outputs as differences or not, in transformed space or not)
+            step["network_input"][idx] = NN_input
+            step["network_output"][idx] = NN_output
+            step["network_output_unscaled"][idx] = y_t
+            step["Y_ANN_new"][idx] = transforms.output_to_Yk(x_species_t[idx], y_t, self.spec_list_ANN, self.output_omegas,
+                                                             self.log_transform_X, self.log_transform_Y, self.lambda_bct,
+                                                             self.log_excluded_species)
+
+        return step
 
 
     def temperature_after(self, T, Y_old, Y_new):
