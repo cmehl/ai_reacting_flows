@@ -20,6 +20,7 @@ from ai_reacting_flows.tools.element_projection import project_elements
 from ai_reacting_flows.tools.loss_weighting import increment_norm, increment_weights, species_increment_weights, error_per_decade, effective_fraction
 from ai_reacting_flows.ann_model_generation.NN_models import MLPModel, PerSpeciesMLP, DeepONet, DeepONet_shift
 from ai_reacting_flows.databases_processing.processing_parameters import read_processing_parameters, MECHANISM_FILE
+from ai_reacting_flows.ann_model_generation.nnice_export import export_nnice_model
 
 torch.set_default_dtype(torch.float64)
 
@@ -943,6 +944,9 @@ class NN_manager():
             # Save normalization parameters
             np.savetxt(os.path.join(self.directory, f"norm_param_X_cluster{i_cluster}.dat"), np.vstack([Xscaler_mean, Xscaler_var]).T)
             np.savetxt(os.path.join(self.directory, f"norm_param_Y_cluster{i_cluster}.dat"), np.vstack([Yscaler_mean, Yscaler_var]).T)
+
+        # Self-describing file for NNICE (networks, scalers, transforms, clustering, reference values)
+        export_nnice_model(self.directory, self.run_folder)
 
 
     def plot_losses_conservation(self, i_cluster, epochs, epochs_small, loss_list, val_loss_list, stats_sum_yk, stats_A_elements):

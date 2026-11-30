@@ -176,10 +176,17 @@ MODELS/MODEL_<suffix>/
 │                                         (PerSpeciesMLP: one group species_<i> per output, with the layers of its MLP)
 ├── norm_param_X_cluster<i>.dat           mean and variance of inputs
 ├── norm_param_Y_cluster<i>.dat           mean and variance of outputs
+├── nnice_model.h5                        everything NNICE needs, in one file (see below)
 ├── kmeans_model.pkl, ...                 copy of the clustering files
 ├── networks_params.yaml, <mechanism>     copies of the inputs
 └── training/cluster_<i>/                 loss.png, mass_conservation.png, elements_conservation.png, Omega_*_<epoch>.png (see omega_diagnostics_epochs)
                                           (rollout: rollout_val_loss_per_step.csv, validation loss of each step with the best model)
+```
+
+`nnice_model.h5` describes the model for NNICE, the C++ inference of the networks in CFD codes, in a single self-describing file (`format_version` 1): the networks and scalers (mean, std) of each cluster, the species and inputs in order, the transforms (`log_transform_X/Y`, `threshold`, `lambda_bct`, `log_excluded_species`, `output_omegas`, `dt_var`), the clustering (k-means centroids and scaler, or progress variable bounds, as arrays), and reference values of the chemistry step of `NNInference` on a few states of the validation data (`/check`: inputs before and after scaling, network outputs, $Y_k(t+dt)$, clusters), to check the implementation in the CFD code. The layout is described in `ann_model_generation/nnice_export.py`. It is written at the end of training; for an existing model folder (DeepONets are not exported):
+
+```bash
+python -m ai_reacting_flows.ann_model_generation.nnice_export MODELS/MODEL_<suffix> [run_folder]
 ```
 
 ## 4. Model testing
