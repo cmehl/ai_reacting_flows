@@ -196,6 +196,52 @@ def test_one_step_loss(tmp_path, capsys, output_omegas, log_transform_Y, log_tra
     assert "project_elements" not in capsys.readouterr().out
 
 
+def test_clip_before_projection(tmp_path, monkeypatch):
+    """Negative predicted mass fractions are clipped to 0 before the element projection, at inference and in training,
+    as in CONVERGE: outputs as increments of Y, shifted so that some predicted mass fractions are negative."""
+    output_omegas, log_transform_Y, log_transform_X = True, 0, 1
+    species, data, manager, model = prepare_case(tmp_path, False, output_omegas, log_transform_Y, log_transform_X)
+
+    def tensor(a):
+        return torch.tensor(a, dtype=torch.float64, device=manager.device)
+
+    scalers = [tensor(data[key]) for key in ["X_mean", "X_std", "Y_mean", "Y_std"]]
+    with torch.no_grad():
+        y_pred = model(tensor(data["X"])) - 1.0
+        loss = manager._one_step_loss(torch.nn.MSELoss(), tensor(data["X"]), y_pred, tensor(data["Y"]), *scalers).item()
+
+    # Prediction before the clip, with negative mass fractions
+    T, Y, species_ANN, cols_ANN = initial_state(species, data, log_transform_X, 0.7)
+    x_species_t = transforms.unscale(data["X"], data["X_mean"], data["X_std"])[:, 1:]
+    y_t = transforms.unscale(y_pred.cpu().numpy(), data["Y_mean"], data["Y_std"])
+    Y_ANN_new = transforms.output_to_Yk(x_species_t, y_t, species_ANN, output_omegas, log_transform_X, log_transform_Y, lambda_bct, [])
+    assert (Y_ANN_new < 0.0).any()
+
+    # Inference with this prediction
+    inference = NNInference("MODELS/MODEL_TEST", str(tmp_path), device="cpu")
+    monkeypatch.setattr(inference, "network_step", lambda T, Y, dt, clusters: {"Y_ANN_new": Y_ANN_new})
+
+    # Without correction: clipped to 0
+    _, Y_new, e_sum, _ = inference.advance(T, Y, pressure, dt, np.zeros(len(T), dtype=int), 0)
+    assert np.array_equal(Y_new[:, cols_ANN], np.maximum(Y_ANN_new, 0.0))
+    assert np.allclose(e_sum, np.abs(Y_new.sum(axis=1) - 1.0), rtol=1.0e-14)
+
+    # Projection of the clipped state: elements conserved, same state as the training loss
+    _, Y_new, _, _ = inference.advance(T, Y, pressure, dt, np.zeros(len(T), dtype=int), 3)
+    assert np.allclose(Y_new @ inference_a(inference).T, Y @ inference_a(inference).T, rtol=1.0e-12, atol=1.0e-14)
+
+    y_t = transforms.Yk_to_output(x_species_t, Y_new[:, cols_ANN], species_ANN, output_omegas, log_transform_X, log_transform_Y,
+                                  threshold, lambda_bct, [])
+    expected = np.mean((transforms.scale(y_t, data["Y_mean"], data["Y_std"]) - data["Y"])**2)
+    assert np.isclose(loss, expected, rtol=1.0e-6)
+
+
+def inference_a(inference):
+    """a_Ai = n_Ai W_A / W_i (4, n_species) of the mechanism of inference."""
+
+    return inference.W_atoms[:, None] * inference.atomic_array / inference.gas.molecular_weights
+
+
 @pytest.mark.parametrize("output_omegas, log_transform_Y, log_transform_X", cases)
 def test_rollout_loss(tmp_path, output_omegas, log_transform_Y, log_transform_X):
     species, data, manager, model = prepare_case(tmp_path, True, output_omegas, log_transform_Y, log_transform_X)

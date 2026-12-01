@@ -10,7 +10,8 @@ Check:
   of Y_rollout_val gives back the usual outputs Y_val;
 - with one step, the rollout loss is the usual loss;
 - with 3 steps, it is the loss on the absolute states of a chain computed separately with NNInference.advance
-  (same network inputs, including the temperature update from enthalpy conservation, N2 unchanged);
+  (same network inputs, including the temperature update from enthalpy conservation, N2 unchanged; loss on the
+  prediction before its clip to 0, chain on the clipped state);
 - the validation losses per step written after training have this loss as mean, and the usual loss as first step.
 - with loss weights (loss_weighting_p, loss_weighting_q), one per point or per point and species
   (loss_weighting_per_species): all the steps of a rollout have the weights of the first step of their initial state,
@@ -193,9 +194,13 @@ def test_rollout_processing_training(tmp_path, output_omegas, log_transform_Y, l
     clusters = np.zeros(len(T), dtype=int)
     expected = 0.0
     for k in range(rollout_steps):
-        T, Y, _, _ = inference.advance(T, Y, pressure, dt, clusters, 0)
-        Y_state = transforms.forward(Y[:, cols_ANN], log_transform_Y, 0.1)
+
+        # Loss on the prediction before the clip to 0; the chain carries the clipped state of advance
+        Y_pred = inference.network_step(T, Y, dt, clusters)["Y_ANN_new"]
+        Y_state = transforms.forward(Y_pred, log_transform_Y, 0.1)
         expected += np.mean(((Y_state - Y_rollout_val[:, k]) / Y_std)**2) / rollout_steps
+
+        T, Y, _, _ = inference.advance(T, Y, pressure, dt, clusters, 0)
 
     assert np.isclose(rollout_loss(rollout_steps), expected, rtol=1.0e-6)
 

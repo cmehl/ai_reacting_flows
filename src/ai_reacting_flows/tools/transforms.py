@@ -41,6 +41,14 @@ def clip(Y, log_transform, threshold):
     return Y
 
 
+def clip_prediction(Y):
+    """Mass fractions [-] predicted at t+dt clipped to 0, as in the CFD code (CONVERGE sage_det.cpp): before the
+    conservation errors of the hybrid model, the element correction and the temperature update, at inference
+    (NNInference.advance) and in training (NN_manager._physical_Yk). No effect with log outputs (exp > 0)."""
+
+    return torch.clamp(Y, min=0.0) if isinstance(Y, torch.Tensor) else np.maximum(Y, 0.0)
+
+
 def forward(Y, log_transform, lambda_bct):
     """Transform of (clipped) mass fractions [-]."""
 
