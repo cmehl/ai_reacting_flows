@@ -365,7 +365,7 @@ Cases are sampled in the given bounds with Latin hypercube sampling.
 An MLP definition contains:
 
 + `nb_units_in_layers_list`: neurons in each hidden layer
-+ `layers_activation_list`: activation of each layer, including output (`relu`, `gelu`, `tanh`, `id`; case-insensitive)
++ `layers_activation_list`: activation of each layer, including output (`relu`, `gelu`, `tanh`, `swish` ($x\,\sigma(x)$, PyTorch `SiLU`, written `SiLU` in the h5 export), `id`; case-insensitive)
 + `layers_type`: type of each layer, including output (`dense` or `resnet`)
 
 For `PerSpeciesMLP`, this definition is that of the network of each species (one output), with dense layers only. The networks of all species are computed together (weights of a layer stacked for all species, one batched product per layer), as in the inference of NNICE, which is much faster than one network after the other. Example: `scripts/H2_IGN_KERNEL_PER_SPECIES`.

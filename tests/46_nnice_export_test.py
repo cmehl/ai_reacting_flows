@@ -2,7 +2,8 @@
 Test 46: export of the model for NNICE (nnice_model.h5, ann_model_generation/nnice_export.py).
 
 Trains the small H2 model (N2 removed, log transform, outputs as increments of ln Y) with one cluster,
-two k-means clusters and two progress variable clusters; the export is written at the end of training.
+two k-means clusters and two progress variable clusters (tanh), and with one cluster and swish (SiLU); the
+export is written at the end of training.
 Check:
 - metadata: species, inputs, transforms and clustering of the learning database;
 - networks: copies of cluster<i>_model.h5; scalers: std = sqrt(variance) of the learning database;
@@ -69,7 +70,8 @@ def make_two_clusters(method, T_in, Y_in):
 def network_forward(grp, x):
     """Forward pass of a dense network of the h5 export (dense_layer_<i>, output_layer) with numpy."""
 
-    act = {"tanh": np.tanh, "relu": lambda v: np.maximum(v, 0.0), "identity": lambda v: v}
+    act = {"tanh": np.tanh, "relu": lambda v: np.maximum(v, 0.0), "silu": lambda v: v / (1.0 + np.exp(-v)),
+           "identity": lambda v: v}
     names = sorted([k for k in grp if k.startswith("dense_layer_")], key=lambda k: int(k.split("_")[-1])) + ["output_layer"]
 
     for name in names:
@@ -78,8 +80,8 @@ def network_forward(grp, x):
     return x
 
 
-@pytest.mark.parametrize("clustering", ["none", "kmeans", "progvar"])
-def test_nnice_export(tmp_path, clustering):
+@pytest.mark.parametrize("clustering, activation", [("none", "tanh"), ("kmeans", "tanh"), ("progvar", "tanh"), ("none", "swish")])
+def test_nnice_export(tmp_path, clustering, activation):
     os.chdir(tmp_path)
     T_in, Y_in, _ = write_h2_learning_database(tmp_path)
 
@@ -87,6 +89,13 @@ def test_nnice_export(tmp_path, clustering):
     if clustering != "none":
         make_two_clusters(clustering, T_in, Y_in)
         nb_clusters = 2
+
+    # Activation of the hidden layer
+    with open("networks_params.yaml") as file:
+        params = yaml.safe_load(file)
+    params["clusters"]["cluster0"]["layers_activation_list"] = [activation, "Id"]
+    with open("networks_params.yaml", "w") as file:
+        yaml.dump(params, file, default_flow_style=False)
 
     NN_manager().train_all_clusters()
 
@@ -102,6 +111,7 @@ def test_nnice_export(tmp_path, clustering):
         assert meta["output_omegas"] and not meta["dt_var"] and not meta["with_N_chemistry"]
         assert meta["nb_clusters"] == nb_clusters and meta["clustering_method"] == clustering
         assert list(meta["network_types"]) == ["MLP"] * nb_clusters
+        assert f["cluster_0/network/dense_layer_1"].attrs["activation"] == {"tanh": "Tanh", "swish": "SiLU"}[activation]
 
         # Networks and scalers
         with h5py.File(f"{DTB}/training_data.h5", "r") as dtb:
