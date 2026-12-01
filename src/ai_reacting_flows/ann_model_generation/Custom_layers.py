@@ -1,6 +1,15 @@
 import torch
 import torch.nn as nn
 
+
+class GELUTanh(nn.GELU):
+    """GELU with the tanh approximation: 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))) (Hendrycks & Gimpel 2016,
+    https://arxiv.org/abs/1606.08415), PyTorch nn.GELU(approximate='tanh'). Own class so that the h5 export
+    writes its name (GELUTanh), different from the exact GELU (GELU): NNICE computes it as cheaply as swish."""
+
+    def __init__(self):
+        super().__init__(approximate="tanh")
+
 class ResidualBlock(nn.Module):
     def __init__(self, in_features, out_features, activation):
         super(ResidualBlock, self).__init__()
