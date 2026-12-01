@@ -163,3 +163,7 @@ pip_download/
 
 # Claude Code personal instructions (machine and cluster specific)
 CLAUDE.local.md
+
+# Personal analysis folders (not versioned)
+/Apriori_Error_analysis/
+/utilities/
