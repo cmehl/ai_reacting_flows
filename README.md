@@ -267,6 +267,8 @@ Each inlet has a `type`, a number of particles `nb_particles`, `T` [K], `P` [Pa]
 
 + `cold_premixed`, `burnt_premixed`: `fuel`, `phi` (equivalence ratio)
 + `fuel`: `fuel`
++ `pure_species`: `species`, mass fractions of the mixture (dict, renormalized to a sum of 1)
++ `burnt_from_flowrates`: `flowrates`, volumetric flowrates of the species of the fresh mixture (dict, only their fractions are used, as mole fractions); the inlet is the equilibrium of this mixture (constant enthalpy and pressure)
 + `air`, `blank`: none
 
 Multi-dt generation (`generate_multi_dt.py`) reads the same file, with the additional keys:

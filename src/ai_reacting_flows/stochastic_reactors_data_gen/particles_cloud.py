@@ -127,6 +127,8 @@ class ParticlesCloud(object):
             "fuel":           ["T", "P", "fuel"],
             "cold_premixed":  ["T", "P", "fuel", "phi"],
             "burnt_premixed": ["T", "P", "fuel", "phi"],
+            "pure_species":   ["T", "P", "species"],
+            "burnt_from_flowrates": ["T", "P", "flowrates"],
         }
 
         inlet_list = []
