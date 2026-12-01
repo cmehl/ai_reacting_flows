@@ -26,7 +26,9 @@ from ai_reacting_flows.ann_model_generation.nnice_export import export_nnice_mod
 torch.set_default_dtype(torch.float64)
 
 activation_functions = {"relu": nn.ReLU, "gelu" : nn.GELU, "gelu_tanh": CLayers.GELUTanh, "tanh" : nn.Tanh, "swish": nn.SiLU,
-                        "id" : nn.Identity}   # swish(x) = x sigmoid(x) (SiLU), gelu_tanh: tanh approximation of GELU
+                        "smelu": CLayers.SmeLU, "squareplus": CLayers.Squareplus, "softsign": nn.Softsign,
+                        "id" : nn.Identity}   # swish(x) = x sigmoid(x) (SiLU), gelu_tanh: tanh approximation of GELU,
+                                              # smelu, squareplus, softsign: smooth and without exp (cost close to ReLU)
 model_type = {"MLP": MLPModel, "PerSpeciesMLP": PerSpeciesMLP, "DeepONet": DeepONet, "DeepONetShift": DeepONet_shift}
 
 class NN_manager():

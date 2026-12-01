@@ -365,7 +365,7 @@ Cases are sampled in the given bounds with Latin hypercube sampling.
 An MLP definition contains:
 
 + `nb_units_in_layers_list`: neurons in each hidden layer
-+ `layers_activation_list`: activation of each layer, including output (`relu`, `gelu`, `gelu_tanh` (tanh approximation of GELU, $0.5\,x\,(1 + \tanh(\sqrt{2/\pi}\,(x + 0.044715\,x^3)))$, written `GELUTanh` in the h5 export: in NNICE as fast as `swish`, 4 to 6 times faster than the exact `gelu`), `tanh`, `swish` ($x\,\sigma(x)$, PyTorch `SiLU`, written `SiLU` in the h5 export), `id`; case-insensitive)
++ `layers_activation_list`: activation of each layer, including output (`relu`, `gelu`, `gelu_tanh` (tanh approximation of GELU, $0.5\,x\,(1 + \tanh(\sqrt{2/\pi}\,(x + 0.044715\,x^3)))$, written `GELUTanh` in the h5 export: in NNICE as fast as `swish`, 4 to 6 times faster than the exact `gelu`), `tanh`, `swish` ($x\,\sigma(x)$, PyTorch `SiLU`, written `SiLU` in the h5 export), `smelu` (smooth ReLU with $\beta = 1$: $0$ for $x \le -1$, $(x+1)^2/4$ for $|x| < 1$, $x$ for $x \ge 1$, [Shamir & Lin 2022](https://arxiv.org/abs/2202.06499)), `squareplus` ($(x + \sqrt{x^2 + 4})/2$, [Barron 2021](https://arxiv.org/abs/2112.11687)), `softsign` ($x / (1 + |x|)$); these three have no exponential and cost in NNICE between `relu` and `tanh`, `id`; case-insensitive)
 + `layers_type`: type of each layer, including output (`dense` or `resnet`)
 
 For `PerSpeciesMLP`, this definition is that of the network of each species (one output), with dense layers only. The networks of all species are computed together (weights of a layer stacked for all species, one batched product per layer), as in the inference of NNICE, which is much faster than one network after the other. Example: `scripts/H2_IGN_KERNEL_PER_SPECIES`.

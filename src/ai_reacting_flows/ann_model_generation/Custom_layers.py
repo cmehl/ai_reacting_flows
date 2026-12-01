@@ -10,6 +10,23 @@ class GELUTanh(nn.GELU):
     def __init__(self):
         super().__init__(approximate="tanh")
 
+
+class SmeLU(nn.Module):
+    """Smooth ReLU with beta = 1 (Shamir & Lin 2022, https://arxiv.org/abs/2202.06499):
+    0 for x <= -1, (x + 1)^2 / 4 for |x| < 1, x for x >= 1. Continuous derivative, no exp: cost close to ReLU."""
+
+    def forward(self, x):
+        return torch.where(x <= -1.0, torch.zeros_like(x), torch.where(x >= 1.0, x, 0.25 * (x + 1.0)**2))
+
+
+class Squareplus(nn.Module):
+    """Squareplus with b = 4 (Barron 2021, https://arxiv.org/abs/2112.11687): (x + sqrt(x^2 + 4)) / 2.
+    Smooth everywhere (softplus-like, squareplus(0) = 1), one sqrt instead of exp and log."""
+
+    def forward(self, x):
+        return 0.5 * (x + torch.sqrt(x * x + 4.0))
+
+
 class ResidualBlock(nn.Module):
     def __init__(self, in_features, out_features, activation):
         super(ResidualBlock, self).__init__()
