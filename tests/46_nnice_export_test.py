@@ -2,8 +2,8 @@
 Test 46: export of the model for NNICE (nnice_model.h5, ann_model_generation/nnice_export.py).
 
 Trains the small H2 model (N2 removed, log transform, outputs as increments of ln Y) with one cluster,
-two k-means clusters and two progress variable clusters (tanh), and with one cluster and swish (SiLU) or the
-tanh approximation of GELU (GELUTanh); the export is written at the end of training.
+two k-means clusters and two progress variable clusters (tanh), and with one cluster and swish (SiLU) the
+tanh approximation of GELU (GELUTanh), SmeLU, squareplus or softsign; the export is written at the end of training.
 Check:
 - metadata: species, inputs, transforms and clustering of the learning database;
 - networks: copies of cluster<i>_model.h5; scalers: std = sqrt(variance) of the learning database;
@@ -72,6 +72,8 @@ def network_forward(grp, x):
 
     act = {"tanh": np.tanh, "relu": lambda v: np.maximum(v, 0.0), "silu": lambda v: v / (1.0 + np.exp(-v)),
            "gelutanh": lambda v: 0.5 * v * (1.0 + np.tanh(np.sqrt(2.0 / np.pi) * (v + 0.044715 * v**3))),
+           "smelu": lambda v: np.where(v <= -1.0, 0.0, np.where(v >= 1.0, v, 0.25 * (v + 1.0)**2)),
+           "squareplus": lambda v: 0.5 * (v + np.sqrt(v * v + 4.0)), "softsign": lambda v: v / (1.0 + np.abs(v)),
            "identity": lambda v: v}
     names = sorted([k for k in grp if k.startswith("dense_layer_")], key=lambda k: int(k.split("_")[-1])) + ["output_layer"]
 
@@ -82,7 +84,8 @@ def network_forward(grp, x):
 
 
 @pytest.mark.parametrize("clustering, activation", [("none", "tanh"), ("kmeans", "tanh"), ("progvar", "tanh"), ("none", "swish"),
-                                                        ("none", "gelu_tanh")])
+                                                        ("none", "gelu_tanh"), ("none", "smelu"), ("none", "squareplus"),
+                                                        ("none", "softsign")])
 def test_nnice_export(tmp_path, clustering, activation):
     os.chdir(tmp_path)
     T_in, Y_in, _ = write_h2_learning_database(tmp_path)
@@ -113,7 +116,8 @@ def test_nnice_export(tmp_path, clustering, activation):
         assert meta["output_omegas"] and not meta["dt_var"] and not meta["with_N_chemistry"]
         assert meta["nb_clusters"] == nb_clusters and meta["clustering_method"] == clustering
         assert list(meta["network_types"]) == ["MLP"] * nb_clusters
-        assert f["cluster_0/network/dense_layer_1"].attrs["activation"] == {"tanh": "Tanh", "swish": "SiLU", "gelu_tanh": "GELUTanh"}[activation]
+        assert f["cluster_0/network/dense_layer_1"].attrs["activation"] == {"tanh": "Tanh", "swish": "SiLU", "gelu_tanh": "GELUTanh", "smelu": "SmeLU",
+                                                                         "squareplus": "Squareplus", "softsign": "Softsign"}[activation]
 
         # Networks and scalers
         with h5py.File(f"{DTB}/training_data.h5", "r") as dtb:
