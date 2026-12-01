@@ -19,12 +19,14 @@ import ai_reacting_flows.tools.transforms as transforms
 from ai_reacting_flows.tools.element_projection import project_elements
 from ai_reacting_flows.tools.loss_weighting import increment_norm, increment_weights, species_increment_weights, error_per_decade, effective_fraction
 from ai_reacting_flows.ann_model_generation.NN_models import MLPModel, PerSpeciesMLP, DeepONet, DeepONet_shift
+import ai_reacting_flows.ann_model_generation.Custom_layers as CLayers
 from ai_reacting_flows.databases_processing.processing_parameters import read_processing_parameters, MECHANISM_FILE
 from ai_reacting_flows.ann_model_generation.nnice_export import export_nnice_model
 
 torch.set_default_dtype(torch.float64)
 
-activation_functions = {"relu": nn.ReLU, "gelu" : nn.GELU, "tanh" : nn.Tanh, "swish": nn.SiLU, "id" : nn.Identity}   # swish(x) = x sigmoid(x) (SiLU)
+activation_functions = {"relu": nn.ReLU, "gelu" : nn.GELU, "gelu_tanh": CLayers.GELUTanh, "tanh" : nn.Tanh, "swish": nn.SiLU,
+                        "id" : nn.Identity}   # swish(x) = x sigmoid(x) (SiLU), gelu_tanh: tanh approximation of GELU
 model_type = {"MLP": MLPModel, "PerSpeciesMLP": PerSpeciesMLP, "DeepONet": DeepONet, "DeepONetShift": DeepONet_shift}
 
 class NN_manager():
