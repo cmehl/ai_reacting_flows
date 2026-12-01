@@ -41,7 +41,9 @@ Each step copies its input YAML into its output folder to document the run.
 - `ann_model_generation/` (PyTorch): `NN_manager.py` (training, optionally on rollouts, with the element projection and with increment weights or learnable species weights (uncertainty weighting, work in progress, for tests only) in the loss; losses MSE/L1/Huber,
   schedulers ExpLR/ReduceLROnPlateau), `NN_models.py` (MLP, PerSpeciesMLP: one MLP per species, DeepONet, DeepONet_shift), `Custom_layers.py`,
   `NN_inference.py` (`NNInference`: ANN chemistry step on a batch of states, shared by `NNTesting` and the stochastic
-  reactors), `NN_testing.py` (`NNTesting`: runs the reference/ANN test cases), `NN_testing_metrics.py` (error metrics),
+  reactors; `network_step` returns the intermediate values of the step), `nnice_export.py` (`nnice_model.h5`: networks,
+  scalers, transforms, clustering and reference values for NNICE, written at the end of training; format described in
+  its docstring: update it with the file), `NN_testing.py` (`NNTesting`: runs the reference/ANN test cases), `NN_testing_metrics.py` (error metrics),
   `NN_testing_plots.py` (plots of the tests).
 - `tools/`: `utilities.py` (phi <-> Y_k, element/atomic matrices from Cantera, adiabatic flame, 0D reactor, `PRINT`),
   `transforms.py` (log/Box-Cox transforms, scaling, network output to Y_k, k-means features: shared by
