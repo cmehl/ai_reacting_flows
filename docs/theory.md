@@ -62,6 +62,8 @@ The residence times then follow an exponential distribution of mean $\tau_{res}$
 
 The networks do not conserve the elements exactly: the predicted mass fractions $Y_k^*$ at $t+dt$ are corrected (`NNInference.advance`, before the temperature update, which then uses the corrected $Y_k$). The sum $\sum_k Y_k^*$ before correction is kept for the mass check of the hybrid mode. Species not predicted by the network (N2 without N chemistry) have $Y_k^* = Y_k(t)$.
 
+**Clip.** Negative predictions are first clipped, $Y_k^* \leftarrow \max(Y_k^*, 0)$ (`transforms.clip_prediction`), as in CONVERGE (`sage_det.cpp`): the conservation errors of the hybrid mode, the correction and the temperature update all use the clipped prediction. It only acts with outputs on a linear or Box-Cox scale (with the logarithm, $Y_k^* = \exp(\cdot) > 0$). The clip adds a little of the elements of the clipped species; the corrections below remove it like any other imbalance, so the elements are still conserved exactly. Clipping before the correction also suits `3`: its correction is proportional to $Y_k$, and would push a negative $Y_k$ further down when an element is missing.
+
 Notations, for the elements $A \in \{C, H, O, N\}$ and the species $k$ of the mechanism:
 
 - $n_{A,k}$ number of atoms of $A$ in species $k$, $W_A$ and $W_k$ molar masses [kg/kmol], $a_{A,k} = n_{A,k} W_A / W_k$;
@@ -163,7 +165,7 @@ The network is usually trained on one step: from a true state at $t$, it predict
 
 $$\hat{T}^{(k)} = \hat{T}^{(k-1)} - \frac{\sum_i h_i(\hat{T}^{(k-1)}) \left( \hat{Y}_i^{(k)} - \hat{Y}_i^{(k-1)} \right)}{\sum_i c_{p,i}(\hat{T}^{(k-1)}) \, \hat{Y}_i^{(k-1)}}$$
 
-N2, if not predicted, keeps its value at $t$ (`Y_N2_train`, `Y_N2_val` in `training_data.h5`); it only contributes to $c_p$. No element correction is applied in the chain, unless the networks are trained with the [element projection](#element-projection-in-training).
+N2, if not predicted, keeps its value at $t$ (`Y_N2_train`, `Y_N2_val` in `training_data.h5`); it only contributes to $c_p$. As at inference, $\hat{Y}^{(k)}$ is clipped to 0 (`NN_manager._physical_Yk`) before the temperature update and the next input; the loss below is on the network output, i.e. the prediction before this clip, so that negative predictions keep a gradient. No element correction is applied in the chain, unless the networks are trained with the [element projection](#element-projection-in-training).
 
 **Loss.** The loss is on the error of the predicted state, for outputs as mass fractions or as differences. With $f$ the transform of the outputs, $Y_k(t + k\,dt)$ the reference (`Y_rollout_train`, `Y_rollout_val`: transformed, not scaled) and $\sigma$ the standard deviation of each output (`Yscaler`):
 
@@ -194,11 +196,11 @@ With `project_elements: true` in `learning` (`NN_manager._one_step_loss`, `tools
 
 $$\mathcal{L} = \ell\big(P(Y^*)\big) + \lambda\, \ell\big(Y^*\big), \qquad \lambda = \texttt{raw\_state\_loss\_weight}$$
 
-$P(Y^*)$ is converted back to a network output (`transforms.Yk_to_output`) to be compared with the usual target, whatever the outputs (mass fractions or differences). The mass fractions are clipped before the transform, as the network inputs: errors below `threshold` do not count, and species clipped in the term $\ell(P(Y^*))$ have no gradient. The gradient goes through the solution of the linear system of $P$. Without N chemistry, N is not considered: it is carried by N2, not predicted.
+$P(Y^*)$ is converted back to a network output (`transforms.Yk_to_output`) to be compared with the usual target, whatever the outputs (mass fractions or differences). As at inference, $Y^*$ is [clipped to 0](#element-conservation-of-the-ann-mass-fractions-yk_renormalization) before $P$ (`NN_manager._physical_Yk`); a species clipped there stays at 0 through $P$ and has no gradient in $\ell(P(Y^*))$, only in $\lambda\, \ell(Y^*)$. The mass fractions are clipped before the transform, as the network inputs: errors below `threshold` do not count, and species clipped in the term $\ell(P(Y^*))$ have no gradient. The gradient goes through the solution of the linear system of $P$. Without N chemistry, N is not considered: it is carried by N2, not predicted.
 
 **Term $\lambda\, \ell(Y^*)$.** The true state conserves the elements, so both terms have the same minimum. With $\lambda = 0$, the loss barely controls the error of $Y^*$ along the directions removed by $P$ (common rescaling of the species containing an element): the conservation error of $Y^*$ can drift. It would make the correction larger and the error proxy of the [hybrid model](#hybrid-anncvode-model-hybrid_ann_cvode) less reliable, as this proxy is computed before correction. A very large $\lambda$ is the usual training, with the correction at inference only.
 
-**Validation.** The validation loss (best model, `ReduceLROnPlateau`, per-step losses of rollouts) is $\ell(P(Y^*))$, the state used at inference. The conservation diagnostics of training (`mass_conservation.png`, `elements_conservation.png`) stay on $Y^*$: they show the drift, not the conservation of the corrected state, which is exact.
+**Validation.** The validation loss (best model, `ReduceLROnPlateau`, per-step losses of rollouts) is $\ell(P(Y^*))$, the state used at inference. The conservation diagnostics of training (`mass_conservation.png`, `elements_conservation.png`) stay on $Y^*$ (clipped to 0): they show the drift, not the conservation of the corrected state, which is exact.
 
 **Rollout.** The chain carries the projected state, and the temperature update uses it, as at inference with `yk_renormalization: 3`. Each step has the loss above.
 
