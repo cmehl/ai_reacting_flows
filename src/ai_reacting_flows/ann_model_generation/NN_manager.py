@@ -323,7 +323,8 @@ class NN_manager():
         """Mass fractions [-] at t and t+dt from scaled network inputs X and outputs Y.
 
         Species part of X only (temperature and dt removed). Transforms in tools/transforms.py,
-        shared with database processing and inference.
+        shared with database processing and inference. The prediction at t+dt is clipped to 0, as at inference
+        (NNInference.advance) and in CONVERGE: element projection and rollout chain use this state.
         """
         # Species columns of X (temperature first, time step last when dt_var is used)
         sl = slice(1, -1) if self.dt_var else slice(1, None)
@@ -335,6 +336,7 @@ class NN_manager():
         Yk_in = transforms.inverse_species(x_species_t, self.species_ANN, self.log_transform_X, self.lambda_bct, self.log_excluded_species)
         Yk_out = transforms.output_to_Yk(x_species_t, y_t, self.species_ANN, self.output_omegas, self.log_transform_X,
                                          self.log_transform_Y, self.lambda_bct, self.log_excluded_species)
+        Yk_out = transforms.clip_prediction(Yk_out)
 
         return Yk_in, Yk_out
 
@@ -489,7 +491,7 @@ class NN_manager():
                 losses.append(self._loss(loss_fn, y_pred, y_target, weights))
 
             # Next input, built as at inference (NNInference.advance): the temperature update uses the predicted
-            # state, not clipped (the clip only applies to the network input)
+            # state clipped to 0 (_physical_Yk), not the threshold clip of the network input
             if k < n_steps - 1:
                 T = transforms.unscale(X[:, 0], Xscaler_mean[0], Xscaler_std[0])
                 T_new = self._temperature_after(T, Y_old, Y_new, Y_N2)

@@ -285,6 +285,9 @@ class NNInference():
         Y_new = Y.copy()
         Y_new[:, cols_ANN] = step["Y_ANN_new"]
 
+        # Negative mass fractions clipped to 0 (before the errors and the element correction)
+        Y_new = transforms.clip_prediction(Y_new)
+
         # Conservation errors of the prediction, before element correction (hybrid ANN/CVODE model)
         e_sum = np.abs(Y_new.sum(axis=1) - 1.0)
         e_e = self.elements_error(Y, Y_new)
