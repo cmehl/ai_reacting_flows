@@ -22,6 +22,8 @@ class Inlet(object):
             "burnt_premixed": self.set_state_burnt_premixed,
             "air": self.set_state_air,
             "fuel": self.set_state_fuel,
+            "pure_species": self.set_state_pure_species,
+            "burnt_from_flowrates": self.set_state_burnt_from_flowrates,
         }
 
         try:
@@ -193,3 +195,76 @@ class Inlet(object):
 
         # State layout: [nb_particles, T, P, Y_0, ..., Y_nsp-1]
         self.state = np.concatenate(([self.nb_particles, T, P], Y))
+
+    def set_state_pure_species(self, mech, species, T, P):
+        """
+        Build a particle state with prescribed mass fractions (e.g. a fresh
+        mixture that is not fuel/air at a given phi, as an inlet of a CFD case).
+
+        Sets self.state = [nb_particles, T, P, Y_0, ..., Y_nsp-1]
+        and self.Yc_u    = sum of progress-variable species mass fractions.
+
+        Parameters
+        ----------
+        mech    : str   Cantera mechanism file.
+        species : dict  {species name: mass fraction [-]}, renormalized to a sum of 1.
+        T       : float Temperature [K].
+        P       : float Pressure [Pa].
+        """
+
+        gas = ct.Solution(mech)
+
+        Y = np.zeros(gas.n_species)
+        for sp, y in species.items():
+            if sp not in gas.species_names:
+                raise ValueError(f"Species '{sp}' not found in mechanism '{mech}'")
+            Y[gas.species_index(sp)] = y
+
+        Y /= Y.sum()
+
+        self.Yc_u = Y[self.pv_ind].sum()
+
+        # State layout: [nb_particles, T, P, Y_0, ..., Y_nsp-1]
+        self.state = np.concatenate(([self.nb_particles, T, P], Y))
+
+
+    def set_state_burnt_from_flowrates(self, mech, flowrates, T, P):
+        """
+        Build an equilibrium (burnt) particle state from the volumetric
+        flowrates of the species of the fresh mixture (e.g. the measured
+        flowrates of an experiment with a fuel blend).
+
+        The mole fractions of the fresh mixture are the flowrate fractions
+        (all flows metered at the same T and P), then the mixture is set to
+        equilibrium at constant enthalpy and pressure.
+
+        Sets self.state = [nb_particles, T_burnt, P, Y_0, ..., Y_nsp-1]
+        and self.Yc_u    = sum of progress-variable species mass fractions
+                            in the *unburnt* mixture.
+
+        Parameters
+        ----------
+        mech      : str   Cantera mechanism file.
+        flowrates : dict  {species name: volumetric flowrate}, any unit (only the fractions are used).
+        T         : float Unburnt temperature [K].
+        P         : float Pressure [Pa].
+        """
+
+        gas = ct.Solution(mech)
+
+        # Fresh mixture: mole fractions = flowrate fractions
+        X = np.zeros(gas.n_species)
+        for sp, q in flowrates.items():
+            if sp not in gas.species_names:
+                raise ValueError(f"Species '{sp}' not found in mechanism '{mech}'")
+            X[gas.species_index(sp)] = q
+
+        X /= X.sum()
+        gas.TPX = T, P, X
+
+        self.Yc_u = gas.Y[self.pv_ind].sum()
+
+        # Burnt gases
+        gas.equilibrate("HP")
+
+        self.state = np.concatenate(([self.nb_particles, gas.T, gas.P], gas.Y))
