@@ -1070,7 +1070,9 @@ class NN_manager():
         Layout is designed for cross-framework compatibility (e.g., TensorFlow),
         using 'kernel:0' and 'bias:0' datasets with weights transposed to match
         expected dense layer formats. A PerSpeciesMLP is written as one group
-        species_<i> per output i, each with the layers of its MLP.
+        species_<i> per output i, each with the layers of its MLP. A DeepONet is written as groups
+        branch, trunk (and shift for DeepONetShift), each with the layers of its MLP, and the attribute
+        n_neurons.
         """
         model.eval()
 
@@ -1111,10 +1113,18 @@ class NN_manager():
                         layer_group.attrs["activation"] = activation
                         layer_group.create_dataset("kernel:0", data=kernel)
                         layer_group.create_dataset("bias:0", data=bias)
+            # DeepONet(Shift): one group per sub-network (branch, trunk, shift), each with the layout of an MLP;
+            # n_neurons attribute (output k = sum_j branch[k n_neurons + j] trunk[k n_neurons + j])
+            elif isinstance(model, (DeepONet, DeepONet_shift)):
+                f.attrs["n_neurons"] = model.n_neurons
+                for sub_name in ["branch", "trunk", "shift"]:
+                    if hasattr(model, sub_name):
+                        sub_network = getattr(model, sub_name)
+                        sub_group = f.create_group(sub_name)
+                        for layer_name, module in sub_network.model.named_children():
+                            save_module(sub_group, module, layer_name, sub_network.activation_map)
+
             else:
                 # Save each top-level layer directly, no 'model' group
-                # TODO (future work): DeepONet and DeepONetShift are not exported. They have no model.model
-                # (layers in branch, trunk and shift), so this fails after their .pth file is saved; the layout
-                # must be one that NNICE can read.
                 for layer_name, module in model.model.named_children():  # note: model.model is nn.Sequential
                     save_module(f, module, layer_name, getattr(model, 'activation_map', {}))

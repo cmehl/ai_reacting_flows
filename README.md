@@ -183,7 +183,7 @@ MODELS/MODEL_<suffix>/
                                           (rollout: rollout_val_loss_per_step.csv, validation loss of each step with the best model)
 ```
 
-`nnice_model.h5` describes the model for NNICE, the C++ inference of the networks in CFD codes, in a single self-describing file (`format_version` 1): the networks and scalers (mean, std) of each cluster, the species and inputs in order, the transforms (`log_transform_X/Y`, `threshold`, `lambda_bct`, `log_excluded_species`, `output_omegas`, `dt_var`), the clustering (k-means centroids and scaler, or progress variable bounds, as arrays), and reference values of the chemistry step of `NNInference` on a few states of the validation data (`/check`: inputs before and after scaling, network outputs, $Y_k(t+dt)$, clusters), to check the implementation in the CFD code. The layout is described in `ann_model_generation/nnice_export.py`. It is written at the end of training; for an existing model folder (DeepONets are not exported):
+`nnice_model.h5` describes the model for NNICE, the C++ inference of the networks in CFD codes, in a single self-describing file (`format_version` 1): the networks and scalers (mean, std) of each cluster, the species and inputs in order, the transforms (`log_transform_X/Y`, `threshold`, `lambda_bct`, `log_excluded_species`, `output_omegas`, `dt_var`), the clustering (k-means centroids and scaler, or progress variable bounds, as arrays), and reference values of the chemistry step of `NNInference` on a few states of the validation data (`/check`: inputs before and after scaling, network outputs, $Y_k(t+dt)$, clusters), to check the implementation in the CFD code. The layout is described in `ann_model_generation/nnice_export.py`. A DeepONet is exported as its `branch`, `trunk` (and `shift`) networks with `n_neurons`. It is written at the end of training; for an existing model folder:
 
 ```bash
 python -m ai_reacting_flows.ann_model_generation.nnice_export MODELS/MODEL_<suffix> [run_folder]
@@ -372,7 +372,7 @@ An MLP definition contains:
 
 For `PerSpeciesMLP`, this definition is that of the network of each species (one output), with dense layers only. The networks of all species are computed together (weights of a layer stacked for all species, one batched product per layer), as in the inference of NNICE, which is much faster than one network after the other. Example: `scripts/H2_IGN_KERNEL_PER_SPECIES`.
 
-For `DeepONet`, these three keys are dicts with `branch` and `trunk` entries (plus `shift` for `DeepONetShift`), and `n_neurons` is added. The trunk takes $dt$ as input: DeepONets need a database with multiple $dt$ (`dt_var: true`). Their h5 export (read by NNICE) is not implemented yet: training stops after the `.pth` file of the first cluster is saved.
+For `DeepONet`, these three keys are dicts with `branch` and `trunk` entries (plus `shift` for `DeepONetShift`), and `n_neurons` is added. The branch (and the shift) take the state $[T, f(Y)]$, the trunk takes $\log(dt)$ (plus the shift): DeepONets need a database with multiple $dt$ (`dt_var: true`). Output $k$ is $\sum_j b_{k n + j} t_{k n + j}$, $j < n$ = `n_neurons`. Their h5 export (`cluster<i>_model.h5`, `nnice_model.h5`) has one group per network (`branch`, `trunk`, `shift`) and the attribute `n_neurons`.
 
 ## `nn_testing.yaml` (testing)
 
