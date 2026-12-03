@@ -294,7 +294,8 @@ class NN_manager():
                     layers_activation_list[k] = [activation_functions[str(act).lower()] for act in network_parameters["layers_activation_list"][k]]
                 layers_type = network_parameters["layers_type"]
                 n_neurons = network_parameters["n_neurons"]
-                nb_units_in_layers_list["branch"].insert(0,n_in)
+                # Branch: state without dt (last input column), trunk: dt
+                nb_units_in_layers_list["branch"].insert(0,n_in - 1)
                 nb_units_in_layers_list["branch"].append(n_neurons*n_out)
                 nb_units_in_layers_list["trunk"].insert(0,1)
                 nb_units_in_layers_list["trunk"].append(n_neurons*n_out)
@@ -308,11 +309,12 @@ class NN_manager():
                     layers_activation_list[k] = [activation_functions[str(act).lower()] for act in network_parameters["layers_activation_list"][k]]
                 layers_type = network_parameters["layers_type"]
                 n_neurons = network_parameters["n_neurons"]
-                nb_units_in_layers_list["branch"].insert(0,n_in)
+                # Branch and shift: state without dt (last input column), trunk: dt + shift
+                nb_units_in_layers_list["branch"].insert(0,n_in - 1)
                 nb_units_in_layers_list["branch"].append(n_neurons*n_out)
                 nb_units_in_layers_list["trunk"].insert(0,1)
                 nb_units_in_layers_list["trunk"].append(n_neurons*n_out)
-                nb_units_in_layers_list["shift"].insert(0,n_in)
+                nb_units_in_layers_list["shift"].insert(0,n_in - 1)
                 nb_units_in_layers_list["shift"].append(1)
                 model = model_type[network_type](self.device, nb_units_in_layers_list, layers_type, layers_activation_list, n_out, n_neurons)
         
