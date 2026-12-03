@@ -23,11 +23,17 @@ Layout (format_version 1), arrays with one row per point / cluster:
                         threshold [-], lambda_bct [-], log_excluded_species (kept on a linear scale)
                         output_omegas       outputs are increments (see tools/transforms.py, output_to_Yk)
                         dt_var, dt_eps [s]  if dt_var: last input log(max(dt, dt_eps)), dt [s]
-                        with_N_chemistry, nb_clusters, network_types (one per cluster: MLP, PerSpeciesMLP)
+                        with_N_chemistry, nb_clusters, network_types (one per cluster: MLP, PerSpeciesMLP,
+                        DeepONet, DeepONetShift)
                         clustering_method   none, kmeans or progvar
                         clusterize_on       k-means features: phys [T, transformed Y], dt [log dt], all [T, transformed Y, log dt]
                         pv_species          species of the progress variable (progvar clustering)
-/cluster_<i>/network  network, same layout as cluster<i>_model.h5 (attr network_type)
+/cluster_<i>/network  network, same layout as cluster<i>_model.h5 (attr network_type):
+                        MLP: dense_layer_<j>, hidden_residual_block_<j> (shortcut if the width changes), output_layer
+                        PerSpeciesMLP: species_<k>, one MLP per output
+                        DeepONet(Shift) (dt_var only): branch, trunk (shift) MLPs, attr n_neurons. With the scaled
+                          input [state, log dt]: b = branch(state), t = trunk(log dt) (DeepONetShift:
+                          trunk(log dt + shift(state))), output k = sum_j b[k n_neurons + j] t[k n_neurons + j]
 /cluster_<i>/scaler_X mean, std of the network inputs: x_scaled = (x - mean) / std
 /cluster_<i>/scaler_Y mean, std of the network outputs: y = mean + std * y_scaled
 /clustering           kmeans: centroids (n_clusters, n_features) in scaled features, feature_names,
@@ -106,7 +112,7 @@ def _clusterize_on(nn):
 
 
 def _network_types(nn):
-    """Network type of each cluster, as given in networks_params.yaml (MLP, PerSpeciesMLP)."""
+    """Network type of each cluster, as given in networks_params.yaml (MLP, PerSpeciesMLP, DeepONet, DeepONetShift)."""
 
     with open(os.path.join(nn.models_folder, "networks_params.yaml"), "r") as file:
         return list(yaml.safe_load(file)["networks_types"])
@@ -147,6 +153,8 @@ def _write_cluster(grp, nn, i_cluster):
         network = grp.create_group("network")
         for name in src:
             src.copy(src[name], network, name=name)
+        for key, value in src.attrs.items():   # DeepONet: n_neurons
+            network.attrs[key] = value
     network.attrs["network_type"] = _network_types(nn)[i_cluster]
 
     # Scalers (mean, std), as used by NNInference

@@ -10,6 +10,8 @@ Check:
 - the reference values of /check are recomputed with numpy from the file only (as a CFD code would):
   transform, scaling, network (weights and activations of the file), inverse scaling, Y(t+dt), and the
   clusters (nearest centroid of the scaled k-means features, or progress variable bounds).
+With a multi-dt database (dt_var), MLP, DeepONet and DeepONetShift: log(dt) last input, and the reference
+values recomputed from the file (DeepONet: branch, trunk and shift networks, n_neurons).
 
 Independent of the other tests.
 """
@@ -168,3 +170,65 @@ def test_nnice_export(tmp_path, clustering, activation):
 
         else:
             assert "clustering" not in f and np.all(clusters == 0)
+
+
+@pytest.mark.parametrize("network_type", ["MLP", "DeepONet", "DeepONetShift"])
+def test_nnice_export_dt_var(tmp_path, network_type):
+    os.chdir(tmp_path)
+    write_h2_learning_database(tmp_path, dt_var=True)
+
+    # DeepONet: branch on the state, trunk on log(dt), shift of log(dt) from the state (DeepONetShift)
+    n_neurons = 3
+    if network_type != "MLP":
+        with open("networks_params.yaml") as file:
+            params = yaml.safe_load(file)
+        sub_networks = ["branch", "trunk", "shift"] if network_type == "DeepONetShift" else ["branch", "trunk"]
+        params["networks_types"] = [network_type]
+        params["clusters"]["cluster0"] = {"nb_units_in_layers_list": {k: [6] for k in sub_networks},
+                                          "layers_activation_list": {k: ["tanh", "Id"] for k in sub_networks},
+                                          "layers_type": {k: ["dense", "dense"] for k in sub_networks},
+                                          "n_neurons": n_neurons}
+        with open("networks_params.yaml", "w") as file:
+            yaml.dump(params, file, default_flow_style=False)
+
+    NN_manager().train_all_clusters()
+
+    with h5py.File("MODELS/MODEL_TEST/nnice_model.h5", "r") as f:
+
+        # Metadata: log(dt) last input
+        meta = f["metadata"].attrs
+        species_ANN = [s for s in meta["species_mechanism"] if s != "N2"]
+        assert meta["dt_var"] and list(meta["input_names"]) == ["Temperature"] + species_ANN + ["dt"]
+        assert list(meta["network_types"]) == [network_type]
+
+        # Reference values recomputed from the file only
+        check = f["check"]
+        T, Y, dt = check["T"][()], check["Y"][()], check["dt"][()]
+        cols = [list(meta["species_mechanism"]).index(s) for s in species_ANN]
+
+        x_unscaled = np.column_stack([T, np.log(np.maximum(Y[:, cols], threshold)), np.log(dt)])
+        assert np.allclose(x_unscaled, check["network_input_unscaled"][()], rtol=1.0e-13)
+        assert len(np.unique(dt)) > 1
+
+        grp = f["cluster_0"]
+        network = grp["network"]
+        x = (x_unscaled - grp["scaler_X/mean"][()]) / grp["scaler_X/std"][()]
+
+        # MLP on [state, log dt]
+        if network_type == "MLP":
+            y = network_forward(network, x)
+
+        # DeepONet: output k = sum_j b[k n_neurons + j] t[k n_neurons + j]
+        else:
+            assert network.attrs["n_neurons"] == n_neurons
+            trunk_input = x[:, -1:]
+            if network_type == "DeepONetShift":
+                trunk_input = trunk_input + network_forward(network["shift"], x[:, :-1])
+            b = network_forward(network["branch"], x[:, :-1])
+            t = network_forward(network["trunk"], trunk_input)
+            y = (b * t).reshape(len(x), len(species_ANN), n_neurons).sum(axis=2)
+
+        y_t = grp["scaler_Y/mean"][()] + grp["scaler_Y/std"][()] * y
+        assert np.allclose(x, check["network_input"][()], rtol=1.0e-12, atol=1.0e-12)
+        assert np.allclose(y, check["network_output"][()], rtol=1.0e-12, atol=1.0e-12)
+        assert np.allclose(np.exp(x_unscaled[:, 1:-1] + y_t), check["Y_ANN_new"][()], rtol=1.0e-12, atol=1.0e-20)

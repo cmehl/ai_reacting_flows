@@ -6,7 +6,7 @@ Check:
 - NN_manager refuses them with a constant time step database (dt_var: false): their trunk takes the last
   input column as dt, which would be a species.
 
-The h5 export of these networks is not implemented (future work): their training is not tested.
+Their training and h5 export (nnice_model.h5) are tested in test 46 (test_nnice_export_dt_var).
 
 Independent of the other tests.
 """
