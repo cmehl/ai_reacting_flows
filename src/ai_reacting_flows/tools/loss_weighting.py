@@ -1,6 +1,7 @@
 """
 Weights of the training loss based on the increments of the species (learning.loss_weighting_p, loss_weighting_eps,
-loss_weighting_q, loss_weighting_min_count, loss_weighting_per_species).
+loss_weighting_q, loss_weighting_min_count, loss_weighting_per_species), and solver-like weights based on the mass
+fractions (learning.loss_weighting_Y_star, solver_weights).
 
 WORK IN PROGRESS: these weights have not yet improved the tests of the networks (0D ignition, burnt gases). The
 options and their defaults may still change.
@@ -98,6 +99,34 @@ def species_increment_weights(omega, sigma, p, eps, q=0.0, min_count=1, refs=Non
         w[:, k], refs[k] = increment_weights(np.abs(omega[:, k]) / sigma[k], p, eps, q, min_count, refs[k])
 
     return w, refs
+
+
+def solver_weights(Y, sigma, Y_star, ref=None):
+    """Loss weights (n_points, n_species) of the solver-like error (learning.loss_weighting_Y_star), and the reference of
+    the training points used (dict: mean of the weights before normalization).
+
+    The loss is the error of an integrator as CVODE measures it, with the same relative tolerance for all species and
+    an absolute tolerance atol = rtol Y_star: (delta Y_k / (Y_k + Y_star))^2. With increments of ln Y as outputs,
+    scaled by sigma_k, delta Y_k ~ Y_k sigma_k delta u_k, so the weight of the squared scaled error delta u_k is
+
+        w_ik = (sigma_k Y_ik / (Y_ik + Y_star))^2
+
+    Relative error on Y_k for Y_ik >> Y_star (same tolerance for all species), absolute error for Y_ik << Y_star
+    (weight -> 0: trace species no longer count). Normalized to a mean of 1 over all points and species of the
+    training set (one mean, so that the balance between species is kept). See docs/theory.md (Solver-like loss).
+
+    Y: reference mass fractions at t+dt [-] (n_points, n_species), sigma: standard deviations of the scaled outputs
+    [-] (n_species), Y_star [-]: mass fraction below which the error becomes absolute (Cantera defaults:
+    atol / rtol = 1e-15 / 1e-9 = 1e-6), ref: reference of the training points, None to compute it (training points)
+    """
+
+    w = (sigma * Y / (Y + Y_star))**2
+
+    # Normalization: mean 1 on the training points
+    if ref is None:
+        ref = {"mean": np.mean(w)}
+
+    return w / ref["mean"], ref
 
 
 def Omega_decades(Omega):

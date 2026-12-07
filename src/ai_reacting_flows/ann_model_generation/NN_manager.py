@@ -17,7 +17,7 @@ import torch.optim as optim
 import ai_reacting_flows.tools.utilities as utils
 import ai_reacting_flows.tools.transforms as transforms
 from ai_reacting_flows.tools.element_projection import project_elements
-from ai_reacting_flows.tools.loss_weighting import increment_norm, increment_weights, species_increment_weights, error_per_decade, effective_fraction
+from ai_reacting_flows.tools.loss_weighting import increment_norm, increment_weights, species_increment_weights, solver_weights, error_per_decade, effective_fraction
 from ai_reacting_flows.ann_model_generation.NN_models import MLPModel, PerSpeciesMLP, DeepONet, DeepONet_shift
 import ai_reacting_flows.ann_model_generation.Custom_layers as CLayers
 from ai_reacting_flows.databases_processing.processing_parameters import read_processing_parameters, MECHANISM_FILE
@@ -117,6 +117,8 @@ class NN_manager():
         self.loss_weighting_min_count = learning_data.get("loss_weighting_min_count", 100) # Floor of the numbers of points per bin of Omega
         self.loss_weighting_per_species = learning_data.get("loss_weighting_per_species", False)  # One weight per point and per species
         self.loss_weighting = self.loss_weighting_p > 0.0 or self.loss_weighting_q > 0.0
+        self.loss_weighting_Y_star = learning_data.get("loss_weighting_Y_star", None)     # Solver-like weights: Y_k [-] below which the error is absolute (null: none)
+        self.solver_weighting = self.loss_weighting_Y_star is not None
         self.uncertainty_weighting = learning_data.get("uncertainty_weighting", False)     # Learnable weights of the species (Kendall et al. 2018), work in progress, for tests only
 
         # Uncertainty weighting: MSE loss, not with the increment weights
@@ -125,6 +127,8 @@ class NN_manager():
                 raise ValueError("uncertainty_weighting needs the MSE loss")
             if self.loss_weighting:
                 raise ValueError("uncertainty_weighting cannot be used with loss_weighting_p or loss_weighting_q > 0")
+            if self.solver_weighting:
+                raise ValueError("uncertainty_weighting cannot be used with loss_weighting_Y_star")
 
         # Increment weights (tools/loss_weighting.py): only for increments of ln Y, with the MSE loss
         if self.loss_weighting:
@@ -134,6 +138,15 @@ class NN_manager():
                 raise ValueError("Loss weighting (loss_weighting_p or loss_weighting_q > 0) needs the MSE loss")
             if self.loss_weighting_eps is None:
                 raise ValueError("loss_weighting_eps must be given with loss_weighting_p or loss_weighting_q > 0")
+
+        # Solver-like weights (tools/loss_weighting.py): only for increments of ln Y, with the MSE loss, alone
+        if self.solver_weighting:
+            if not (self.output_omegas and self.log_transform_Y == 1):
+                raise ValueError("loss_weighting_Y_star needs output_omegas: true and log_transform_Y: 1 (increments of ln Y)")
+            if str(self.loss_name).lower() != "mse":
+                raise ValueError("loss_weighting_Y_star needs the MSE loss")
+            if self.loss_weighting:
+                raise ValueError("loss_weighting_Y_star cannot be used with loss_weighting_p or loss_weighting_q > 0")
 
         if self.precision not in ["float32", "float64"]:
             raise ValueError(f"precision must be float32 or float64, got {self.precision}")
@@ -175,6 +188,7 @@ class NN_manager():
             f"loss_weighting_q={self.loss_weighting_q}, "
             f"loss_weighting_min_count={self.loss_weighting_min_count}, "
             f"loss_weighting_per_species={self.loss_weighting_per_species}, "
+            f"loss_weighting_Y_star={self.loss_weighting_Y_star}, "
             f"clustering_type={self.clustering_type}, "
             f"nb_clusters={self.nb_clusters}, "
         )
@@ -614,6 +628,21 @@ class NN_manager():
             print(f"    >> {msg}")
             self._log(msg)
 
+        # Solver-like weights of the loss, from the reference mass fractions at t+dt, validation normalized as training
+        if self.solver_weighting:
+            _, Yk_train = self._physical_Yk(X_train, Y_train, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std)
+            _, Yk_val = self._physical_Yk(X_val, Y_val, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std)
+            W_train, ref = solver_weights(Yk_train, Yscaler_std, self.loss_weighting_Y_star)
+            W_val, _ = solver_weights(Yk_val, Yscaler_std, self.loss_weighting_Y_star, ref)
+
+            # Mean weight of each species: its share of the loss for the same scaled error
+            msg = (f"LOSS_WEIGHTS cluster={i_cluster}, Y_star={self.loss_weighting_Y_star:.1e}, min={W_train.min():.3e}, "
+                   f"max={W_train.max():.3e}, effective_fraction={effective_fraction(W_train):.3f}, per species mean weight: "
+                   + ", ".join(f"{spec}={w_mean:.2e}" for spec, w_mean in zip(self.species_ANN, W_train.mean(axis=0))))
+            print(f"    >> {msg}")
+            self._log(msg)
+
+        if W_train is not None:
             W_train = torch.tensor(W_train, dtype=self.dtype, device=self.device)
             W_val = torch.tensor(W_val, dtype=self.dtype, device=self.device)
 

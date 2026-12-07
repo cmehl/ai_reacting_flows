@@ -291,6 +291,33 @@ $$\mathcal{L} = \frac{1}{n} \sum_{k=1}^{n} \big\langle w_i\, r_{i,k}^2 \big\rang
 
 with $r_{i,k}$ the scaled error of the state predicted after $k$ steps. The weights are computed once from the database: weights from the increments of the following steps of the loss, which are taken from the predicted states, would change with the network during training. The error of step $k$ is accumulated over $k$ steps, so the weights no longer price the relative error of one increment: they give more weight to the drift of the chains that start from small increments (burnt gases). `val_loss_unweighted` is the unweighted rollout loss, and the losses of `rollout_val_loss_per_step.csv` are weighted, as the validation loss.
 
+# Solver-like loss
+
+> **Work in progress**: not yet compared to the usual loss on the tests.
+
+With `loss_weighting_Y_star`, the loss measures the error of the network as an integrator measures its own error. CVODE accepts a step if the weighted RMS norm of the local error is below 1, with the error weights of species $k$
+
+$$\text{ewt}_k = \frac{1}{\text{rtol}\,|Y_k| + \text{atol}_k}$$
+
+Cantera uses one rtol and one atol for all species (defaults $10^{-9}$ and $10^{-15}$): the error is relative above $Y^* = \text{atol}/\text{rtol} = 10^{-6}$ and absolute below, and all species have the same tolerance. The squared error of species $k$ at point $i$ is then, up to the constant rtol,
+
+$$\varepsilon_{ik}^2 = \left(\frac{\delta Y_{ik}}{Y_{ik} + Y^*}\right)^2$$
+
+With outputs $u_{ik} = \hat\omega_{ik}/\sigma_k$, the increments of $\ln Y_k$ scaled by their standard deviations (`output_omegas`, `log_transform_Y: 1`), an error $\delta u_{ik}$ of the output gives $\delta Y_{ik} \approx Y_{ik}\,\sigma_k\,\delta u_{ik}$, so
+
+$$\varepsilon_{ik}^2 = w_{ik}\,\delta u_{ik}^2, \qquad w_{ik} = \left(\frac{\sigma_k\,Y_{ik}}{Y_{ik} + Y^*}\right)^2$$
+
+and the loss is
+
+$$\mathcal{L} = \frac{1}{n\,N}\sum_{i=1}^{n}\sum_{k=1}^{N} \tilde w_{ik}\,\left(u_{ik}^{\text{NN}} - u_{ik}^{\text{ref}}\right)^2, \qquad \tilde w_{ik} = \frac{w_{ik}}{\langle w \rangle_{\text{train}}}$$
+
+with $Y_{ik}$ the reference mass fraction at $t+dt$ (from the targets, fixed during training) and $\langle w \rangle_{\text{train}}$ the mean over all training points and species of the cluster (the validation weights use the same mean).
+
++ **$Y_{ik} \gg Y^*$:** $w_{ik} \to \sigma_k^2$, the error is the relative error of $Y_k$, $\sigma_k\,\delta u_{ik} = \delta\ln Y_k$, with the same weight for all species. The usual loss on scaled outputs weights species $k$ by $1/\sigma_k^2$ in $\ln Y_k$: species with large variations of $\ln Y_k$ (radicals, fuel in the burnt gases) count less than with the usual loss, major species with small $\sigma_k$ more.
++ **$Y_{ik} \ll Y^*$:** $w_{ik} \approx (\sigma_k Y_{ik}/Y^*)^2 \to 0$: traces count as their absolute error, much smaller than $Y^*$, as in the solver.
++ **One normalization for all species.** A normalization per species would divide by the mean of $\sigma_k^2$ of each species and cancel the equal tolerance of the species, which is the point of the loss.
++ **Difference with the [loss weighting](#loss-weighting).** The weights depend on the state ($Y_k$ at $t+dt$), not on the increment: points with small increments (burnt gases) keep the same weight as the reaction zone for the same relative error of $Y_k$. Not with `loss_weighting_p` or `loss_weighting_q`.
+
 # Uncertainty weighting
 
 > **Work in progress, for tests only.** The option is kept to test the method: it is not validated and should not be used for production models. Open points: a single case tested (H2, one 0D ignition), selection of the best model on a validation loss whose weights change during training, interaction with rollout training and `project_elements` not tested. On `H2_IGN_KERNEL_UNCERTAINTY` (5 trainings, one 0D ignition test, `yk_renormalization: 3`), the median simulation error is 0.016 (0.007 to 0.020) against 0.027 (0.010 to 0.042) without the option, with 3 times less scatter between trainings, but the difference is not significant (rank test p ≈ 0.4).
