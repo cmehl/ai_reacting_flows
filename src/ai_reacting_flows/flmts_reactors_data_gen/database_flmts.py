@@ -105,7 +105,8 @@ class DatabaseFlamelets(object):
         T_eq_tolerance = zerod_params.get("T_eq_tolerance", None)   # [K] end when |T - T_eq| <= T_eq_tolerance, None: 0.5 % criterion
         dT_tolerance = zerod_params.get("dT_tolerance", T_eq_tolerance)   # [K] with T_eq_tolerance: and |change of T over time_step| <= dT_tolerance
         skip_initial_state = zerod_params.get("skip_initial_state", False)   # Initial mixture of each reactor not stored (see below)
-         
+        steady_state_points = zerod_params.get("steady_state_points", 0)   # Copies of the kinetic steady state added per reactor (see below)
+
         sim_numbers = np.arange(n_samples)
 
          # DOE 0D REACTORS
@@ -313,6 +314,34 @@ class DatabaseFlamelets(object):
             # (cvode_initial_steps of the 0D tests)
             if skip_initial_state:
                 arr = arr[1:]
+
+            # Kinetic steady state of the reactor, repeated steady_state_points times: the trajectories stop before it
+            # (T_eq_tolerance, max_sim_time), so a longer simulation goes beyond the stored states. It is the end of the
+            # CVODE trajectory, not the HP equilibrium: with a mechanism of irreversible forward/backward reactions
+            # (e.g. mech_H2.yaml), the reactor rests a few K away from the HP equilibrium. Its pair (state advanced by
+            # time_step, as every row) is the steady state itself: zero increments
+            if steady_state_points > 0:
+                sim.advance_to_steady_state()
+
+                # Progress variable and HRR [W/m3], as in the loop above
+                Yc = gas.Y[self.pv_ind].sum(axis=0)
+                if Yc_eq - Yc_u > 1e-10:
+                    progvar = (Yc - Yc_u) / (Yc_eq - Yc_u)
+                else:
+                    progvar = 0.0
+                hrr = -np.dot(gas.net_production_rates, gas.standard_enthalpies_RT) * ct.gas_constant * gas.T
+
+                arr_steady = np.empty(shape=(steady_state_points, n_cols))
+                arr_steady[:, 0] = gas.T
+                arr_steady[:, 1] = self.p
+                arr_steady[:, 2:2 + nb_spec] = gas.Y
+                arr_steady[:, -5] = gas.enthalpy_mass
+                arr_steady[:, -4] = progvar
+                arr_steady[:, -3] = hrr
+                arr_steady[:, -2] = reactor_type
+                arr_steady[:, -1] = i
+
+                arr = np.vstack([arr, arr_steady])
 
             # Save in pandas dataframe
             cols = ['Temperature'] + ['Pressure'] + gas.species_names + ['enthalpy'] + ['Progress_variable'] + ['Heat_release_rate'] + ['reactor_type'] + ['Simulation number']
