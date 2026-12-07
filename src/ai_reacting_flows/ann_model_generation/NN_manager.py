@@ -118,6 +118,7 @@ class NN_manager():
         self.loss_weighting_per_species = learning_data.get("loss_weighting_per_species", False)  # One weight per point and per species
         self.loss_weighting = self.loss_weighting_p > 0.0 or self.loss_weighting_q > 0.0
         self.loss_weighting_Y_star = learning_data.get("loss_weighting_Y_star", None)     # Solver-like weights: Y_k [-] below which the error is absolute (null: none)
+        self.loss_weighting_trace_only = learning_data.get("loss_weighting_trace_only", False)  # Solver-like weights without sigma_k: only traces switched off
         self.solver_weighting = self.loss_weighting_Y_star is not None
         self.uncertainty_weighting = learning_data.get("uncertainty_weighting", False)     # Learnable weights of the species (Kendall et al. 2018), work in progress, for tests only
 
@@ -150,6 +151,9 @@ class NN_manager():
                 raise ValueError("loss_weighting_Y_star cannot be used with loss_weighting_p > 0 (two measures of the error)")
             if self.loss_weighting_per_species:
                 raise ValueError("loss_weighting_Y_star cannot be used with loss_weighting_per_species")
+
+        if self.loss_weighting_trace_only and not self.solver_weighting:
+            raise ValueError("loss_weighting_trace_only needs loss_weighting_Y_star")
 
         if self.precision not in ["float32", "float64"]:
             raise ValueError(f"precision must be float32 or float64, got {self.precision}")
@@ -192,6 +196,7 @@ class NN_manager():
             f"loss_weighting_min_count={self.loss_weighting_min_count}, "
             f"loss_weighting_per_species={self.loss_weighting_per_species}, "
             f"loss_weighting_Y_star={self.loss_weighting_Y_star}, "
+            f"loss_weighting_trace_only={self.loss_weighting_trace_only}, "
             f"clustering_type={self.clustering_type}, "
             f"nb_clusters={self.nb_clusters}, "
         )
@@ -681,11 +686,13 @@ class NN_manager():
         if self.solver_weighting:
             _, Yk_train = self._physical_Yk(X_train, Y_train, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std)
             _, Yk_val = self._physical_Yk(X_val, Y_val, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std)
-            W_train, ref = solver_weights(Yk_train, Yscaler_std, self.loss_weighting_Y_star, density=W_train)
-            W_val, _ = solver_weights(Yk_val, Yscaler_std, self.loss_weighting_Y_star, density=W_val, ref=ref)
+            W_train, ref = solver_weights(Yk_train, Yscaler_std, self.loss_weighting_Y_star, density=W_train,
+                                          trace_only=self.loss_weighting_trace_only)
+            W_val, _ = solver_weights(Yk_val, Yscaler_std, self.loss_weighting_Y_star, density=W_val, ref=ref,
+                                      trace_only=self.loss_weighting_trace_only)
 
             # Mean weight of each species: its share of the loss for the same scaled error
-            msg = (f"LOSS_WEIGHTS cluster={i_cluster}, Y_star={self.loss_weighting_Y_star:.1e}, min={W_train.min():.3e}, "
+            msg = (f"LOSS_WEIGHTS cluster={i_cluster}, Y_star={self.loss_weighting_Y_star:.1e}, trace_only={self.loss_weighting_trace_only}, min={W_train.min():.3e}, "
                    f"max={W_train.max():.3e}, effective_fraction={effective_fraction(W_train):.3f}, per species mean weight: "
                    + ", ".join(f"{spec}={w_mean:.2e}" for spec, w_mean in zip(self.species_ANN, W_train.mean(axis=0))))
             print(f"    >> {msg}")
