@@ -1,0 +1,23 @@
+database_params:
+  database_type: flamelets
+  dtb_folder_suffix: H2_0D_1D_BENCH
+  dtb_file: solutions.h5
+  database_name: dtb_skipped
+  dt_var: false
+  rollout: false              # Database from time_step_type: rollout (default false)
+  fuel: H2
+  mech_file: ../../data/chemical_mechanisms/mech_H2.yaml
+data_processing:
+  log_transform_X: 1
+  log_transform_Y: 1
+  threshold: 1.0e-10
+  T_threshold: 600.0
+  output_omegas: true
+  with_N_chemistry: false
+  lambda_bct: 0.1             # Box-Cox parameter, with log_transform 2 (default 0.1)
+  log_excluded_species: []    # Species kept on the linear scale (default [])
+data_clustering:
+  clusterize_on: phys
+  clustering_method: kmeans
+  nb_clusters: 3
+train_set_size: 0.75

@@ -52,7 +52,7 @@ Each step copies its input YAML into its output folder to document the run.
 
 ## Other folders
 
-- `scripts/<CASE>/`: one folder per case (H2_IGN_KERNEL, H2_IGN_KERNEL_PER_SPECIES, H2_IGN_KERNEL_ROLLOUT, H2_IGN_KERNEL_RESIDENCE_TIME, H2_IGN_KERNEL_MULTI_DT, H2_IGN_KERNEL_WEIGHTED_LOSS, H2_IGN_KERNEL_UNCERTAINTY, NH3_0D_REACTORS, NH3_PYRO_MULTI_DT, H2_MERGING_EXAMPLE),
+- `scripts/<CASE>/`: one folder per case (H2_IGN_KERNEL, H2_IGN_KERNEL_PER_SPECIES, H2_IGN_KERNEL_ROLLOUT, H2_IGN_KERNEL_RESIDENCE_TIME, H2_IGN_KERNEL_MULTI_DT, H2_IGN_KERNEL_WEIGHTED_LOSS, H2_IGN_KERNEL_UNCERTAINTY, H2_0D_1D_BENCH, NH3_0D_REACTORS, NH3_PYRO_MULTI_DT, H2_MERGING_EXAMPLE),
   each with the YAML inputs and thin launcher scripts (`generate_stoch_dtb.py`, `dtb_processing.py`,
   `ann_model_learning.py`, `ann_model_testing.py`). Launch from inside the case folder, e.g.
   `mpirun -n X python generate_stoch_dtb.py`. Results are written there (git-ignored).

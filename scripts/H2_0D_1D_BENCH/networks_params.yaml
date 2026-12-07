@@ -1,0 +1,90 @@
+database_path: FLAMELETS_DTB_H2_0D_1D_BENCH/dtb
+model_name_suffix: H2_0D_1D_BENCH
+new_model_folder: true
+networks_types:
+- MLP
+- MLP
+- MLP
+networks_def:
+- cluster0
+- cluster1
+- cluster2
+clusters:
+  cluster0:
+    nb_units_in_layers_list:
+    - 80
+    - 80
+    layers_activation_list:
+    - gelu
+    - gelu
+    - Id
+    layers_type:
+    - dense
+    - dense
+    - dense
+  cluster1:
+    nb_units_in_layers_list:
+    - 40
+    - 40
+    layers_activation_list:
+    - gelu
+    - gelu
+    - Id
+    layers_type:
+    - dense
+    - dense
+    - dense
+  cluster2:
+    nb_units_in_layers_list:
+    - 80
+    - 80
+    layers_activation_list:
+    - gelu
+    - gelu
+    - Id
+    layers_type:
+    - dense
+    - dense
+    - dense
+learning:
+  # Optimizer and loss
+  optimizer: adam                    # adam, adamw or sgd (default adam)
+  weight_decay: 0.01                 # adamw only: decoupled weight decay [-] (default 0.01)
+  loss: MSE                          # MSE, L1 or Huber (default MSE)
+  precision: float64                 # float64 or float32 (default float64; networks saved in float64)
+
+  # Epochs, batches and validation
+  epochs_list:                       # Number of epochs, one per cluster
+  - 5000
+  - 5000
+  - 5000
+  batch_size: 2048                   # (default 2048)
+  val_every: 10                      # Validation every val_every epochs (default 10)
+
+  # Learning rate
+  initial_learning_rate: 0.001       # (default 0.001)
+  scheduler_option: ExpLR            # ExpLR, ReduceLROnPlateau or None (default ExpLR)
+  decay_rate: 0.9991                 # ExpLR: decay factor per epoch (default 1.0)
+  plateau_factor: 0.5                # ReduceLROnPlateau: learning rate multiplied by this factor (default 0.5)
+  plateau_patience: 10               # ReduceLROnPlateau: after this number of validations without improvement (default 10)
+
+  # Element projection in the loss
+  project_elements: false            # Loss on the state corrected as yk_renormalization: 3 (default false)
+  raw_state_loss_weight: 1.0         # With project_elements: weight of the loss on the prediction before projection (default 1.0)
+
+  # Rollout training (rollout database only)
+  rollout_start_epoch: 0             # One step before this epoch, all the steps after (default 0)
+  rollout_target: state              # state or increment (default state)
+
+  # Increment weights of the loss (work in progress)
+  loss_weighting_p: 0.0              # Exponent p of the weights (Omega + eps)^-p (default 0.0: none)
+  loss_weighting_q: 0.0              # Exponent q of the density factor N_bin^-q (default 0.0: none)
+  loss_weighting_eps: null           # Floor eps [-] of Omega, in units of sigma_k, needed if p or q > 0 (default null)
+  loss_weighting_min_count: 100      # With q > 0: floor of the numbers of points per bin (default 100)
+  loss_weighting_per_species: false  # One weight per point and per species (default false)
+
+  # Learnable species weights (Kendall et al. 2018, work in progress, for tests only)
+  uncertainty_weighting: false       # (default false)
+
+  # Diagnostics
+  omega_diagnostics_epochs: []       # With output_omegas: epochs of the errors per decade of Omega (default [])
