@@ -1,4 +1,4 @@
-# H2/air benchmark (0D ignition and 1D premixed flames), traces switched off in the loss (work in progress)
+# H2/air benchmark (0D ignition and 1D premixed flames), traces switched off in the loss (tested)
 
 Same case as `H2_0D_1D_BENCH` (database, processing, networks and testing inputs identical), trained with the
 solver-like weights without $\sigma_k^2$ (`loss_weighting_Y_star: 1.0e-06`, `loss_weighting_trace_only: true` in
@@ -6,6 +6,8 @@ solver-like weights without $\sigma_k^2$ (`loss_weighting_Y_star: 1.0e-06`, `los
 usual loss for the species present and the traces ($Y_k \ll Y^* = 10^{-6}$) switched off. The model is written in
 `MODELS/MODEL_H2_0D_1D_BENCH_TRACE_WEIGHTS/`, to compare with `MODEL_H2_0D_1D_BENCH` and
 `MODEL_H2_0D_1D_BENCH_SOLVER_WEIGHTS`.
+
+**Result:** not better than the usual loss: 0D median simulation errors 0.0051 and 0.0099 against 0.0037 and 0.0030 for `H2_0D_1D_BENCH` (2 trainings each, 2x80 networks), 1D flames unchanged (see [theory](../../docs/theory.md#solver-like-loss)).
 
 # Usage
 

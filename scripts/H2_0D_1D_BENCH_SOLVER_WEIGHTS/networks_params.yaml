@@ -24,8 +24,8 @@ clusters:
     - dense
   cluster1:
     nb_units_in_layers_list:
-    - 40
-    - 40
+    - 80
+    - 80
     layers_activation_list:
     - gelu
     - gelu

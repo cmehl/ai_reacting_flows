@@ -1,4 +1,4 @@
-# H2/air benchmark (0D ignition and 1D premixed flames), solver-like loss (work in progress)
+# H2/air benchmark (0D ignition and 1D premixed flames), solver-like loss (tested)
 
 Same case as `H2_0D_1D_BENCH` (database, processing, networks and testing inputs identical), trained with the
 solver-like weights of the loss (`loss_weighting_Y_star: 1.0e-06` in `networks_params.yaml`, see
@@ -6,6 +6,8 @@ solver-like weights of the loss (`loss_weighting_Y_star: 1.0e-06` in `networks_p
 $\delta Y_k / (Y_k + Y^*)$, relative above $Y^* = 10^{-6}$ (Cantera atol / rtol) and absolute below, with the same
 tolerance for all species. The model is written in `MODELS/MODEL_H2_0D_1D_BENCH_SOLVER_WEIGHTS/`, to compare
 with `MODEL_H2_0D_1D_BENCH`.
+
+**Result:** not better than the usual loss: 0D median simulation errors 0.016 and 0.0052 against 0.0037 and 0.0030 for `H2_0D_1D_BENCH` (2 trainings each, 2x80 networks), 3 failed lean cases in one training (see [theory](../../docs/theory.md#solver-like-loss)).
 
 # Usage
 

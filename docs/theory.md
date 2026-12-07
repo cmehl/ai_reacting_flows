@@ -293,7 +293,7 @@ with $r_{i,k}$ the scaled error of the state predicted after $k$ steps. The weig
 
 # Solver-like loss
 
-> **Work in progress**: not yet compared to the usual loss on the tests.
+> **Tested, not better than the usual loss** (results on `H2_0D_1D_BENCH` at the end of this section): the option is kept to document the method, not for production models.
 
 With `loss_weighting_Y_star`, the loss measures the error of the network as an integrator measures its own error. CVODE accepts a step if the weighted RMS norm of the local error is below 1, with the error weights of species $k$
 
@@ -319,6 +319,19 @@ with $Y_{ik}$ the reference mass fraction at $t+dt$ (from the targets, fixed dur
 + **Difference with the [loss weighting](#loss-weighting).** The weights depend on the state ($Y_k$ at $t+dt$), not on the increment: points with small increments (burnt gases) keep the same weight as the reaction zone for the same relative error of $Y_k$. Not with `loss_weighting_p > 0`, which is another measure of the error.
 + **Traces only** (`loss_weighting_trace_only: true`). The weight without $\sigma_k^2$, $w_{ik} = (Y_{ik}/(Y_{ik} + Y^*))^2$: 1 for the species present, so the usual loss (error relative to the increments of each species, which limits the drift accumulated over many steps), and $\to 0$ for traces as with the solver. The variant keeps the weights of the major species of the usual loss, which the full solver-like weights lower where their increments are small.
 + **Density factor.** `loss_weighting_q` does not change the measure of the error, only the share of each region of $\Omega$ in the loss: with $q > 0$, $w_{ik}$ is multiplied by $\max(N_{\text{bin}(i)}, \text{min\_count})^{-q}$ of the [loss weighting](#loss-weighting), before the normalization, so that each bin of $\log_{10}\Omega$ has the same share for $q = 1$, as `undersample_Omega` without discarding points.
+
+**Results on `H2_0D_1D_BENCH`.** Two trainings per loss (same database, networks 2x80 in all clusters, 5000 epochs), tests of `nn_testing.yaml` (80 0D ignitions, 16 1D premixed flames), $Y^* = 10^{-6}$:
+
+| Loss | 0D median $E_{sim}$ | 0D failed cases | 0D median error on final $T$ [%] | 1D median $E_{sim}$ |
+|---|---|---|---|---|
+| Usual MSE | 0.0037, 0.0030 | 0, 0 | 0.06, 0.03 | 0.020, 0.019 |
+| Solver-like | 0.016, 0.0052 | 3, 0 | 0.43, 0.06 | 0.022, 0.020 |
+| Solver-like, `loss_weighting_trace_only` | 0.0051, 0.0099 | 0, 0 | 0.10, 0.10 | 0.019, 0.019 |
+
+Both weightings give larger 0D errors, for all species and for $T$ (the trace-only variant is worse than the usual loss on 88 % of the 0D cases, both trainings averaged); the 1D flames (a priori, one step) hardly change. In all trainings, the largest errors are lean cases ($\phi < 0.7$): the ignition delay is right, the burnt gases drift afterwards, over several hundred steps. Interpretation, with the error of species $k$ written $\delta\omega_{ik}/s_{ik}$ ($\delta\omega$ the error on the increment of $\ln Y_k$):
+
++ **Scale of the error.** The usual loss has $s_{ik} = \sigma_k$, the solver-like loss $s_{ik} = (Y_{ik} + Y^*)/Y_{ik} \approx 1$, and the [increment weights](#loss-weighting) with $p = 2$ $s_{ik} = |\hat\omega_{ik}| + \varepsilon\sigma_k$. For a major species with small increments (H$_2$, O$_2$ before ignition and in burnt gases, $\sigma_k \ll 1$), the solver-like loss is the most tolerant. The solver can measure its error relative to $Y_k$ because its tolerance ($\text{rtol} = 10^{-9}$) is far below the increments; the error of the network ($10^{-3}$ to $10^{-2}$) is not, and it accumulates over the steps, unless it is small compared with the increments.
++ **Traces are inputs.** With `log_transform_X`, $\ln Y_k$ of every species, traces included, is an input of the next step. Without a weight on their errors (trace-only variant), the predicted traces (H$_2$O$_2$, HO$_2$, H$_2$ in lean burnt gases) drift by orders of magnitude, the next inputs leave the training data, and all predictions degrade: the errors of the burnt-gas cluster are 4 to 8 times larger. Every species given as input must stay accurate in $\ln Y_k$, as with the usual loss.
 
 # Uncertainty weighting
 
