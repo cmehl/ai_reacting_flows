@@ -101,7 +101,7 @@ def species_increment_weights(omega, sigma, p, eps, q=0.0, min_count=1, refs=Non
     return w, refs
 
 
-def solver_weights(Y, sigma, Y_star, ref=None):
+def solver_weights(Y, sigma, Y_star, density=None, ref=None):
     """Loss weights (n_points, n_species) of the solver-like error (learning.loss_weighting_Y_star), and the reference of
     the training points used (dict: mean of the weights before normalization).
 
@@ -112,15 +112,22 @@ def solver_weights(Y, sigma, Y_star, ref=None):
         w_ik = (sigma_k Y_ik / (Y_ik + Y_star))^2
 
     Relative error on Y_k for Y_ik >> Y_star (same tolerance for all species), absolute error for Y_ik << Y_star
-    (weight -> 0: trace species no longer count). Normalized to a mean of 1 over all points and species of the
-    training set (one mean, so that the balance between species is kept). See docs/theory.md (Solver-like loss).
+    (weight -> 0: trace species no longer count). Optionally multiplied by the density factor of each point
+    (increment_weights with p = 0: max(N_bin(i), min_count)^(-q), from loss_weighting_q). Normalized to a mean of 1
+    over all points and species of the training set (one mean, so that the balance between species is kept). See
+    docs/theory.md (Solver-like loss).
 
     Y: reference mass fractions at t+dt [-] (n_points, n_species), sigma: standard deviations of the scaled outputs
     [-] (n_species), Y_star [-]: mass fraction below which the error becomes absolute (Cantera defaults:
-    atol / rtol = 1e-15 / 1e-9 = 1e-6), ref: reference of the training points, None to compute it (training points)
+    atol / rtol = 1e-15 / 1e-9 = 1e-6), density: density factors [-] (n_points, 1), None for none, ref: reference of
+    the training points, None to compute it (training points)
     """
 
     w = (sigma * Y / (Y + Y_star))**2
+
+    # Density factor of loss_weighting_q (same for all species of a point)
+    if density is not None:
+        w = w * density
 
     # Normalization: mean 1 on the training points
     if ref is None:

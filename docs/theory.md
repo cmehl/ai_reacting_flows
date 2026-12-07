@@ -316,7 +316,8 @@ with $Y_{ik}$ the reference mass fraction at $t+dt$ (from the targets, fixed dur
 + **$Y_{ik} \gg Y^*$:** $w_{ik} \to \sigma_k^2$, the error is the relative error of $Y_k$, $\sigma_k\,\delta u_{ik} = \delta\ln Y_k$, with the same weight for all species. The usual loss on scaled outputs weights species $k$ by $1/\sigma_k^2$ in $\ln Y_k$: species with large variations of $\ln Y_k$ (radicals, fuel in the burnt gases) count less than with the usual loss, major species with small $\sigma_k$ more.
 + **$Y_{ik} \ll Y^*$:** $w_{ik} \approx (\sigma_k Y_{ik}/Y^*)^2 \to 0$: traces count as their absolute error, much smaller than $Y^*$, as in the solver.
 + **One normalization for all species.** A normalization per species would divide by the mean of $\sigma_k^2$ of each species and cancel the equal tolerance of the species, which is the point of the loss.
-+ **Difference with the [loss weighting](#loss-weighting).** The weights depend on the state ($Y_k$ at $t+dt$), not on the increment: points with small increments (burnt gases) keep the same weight as the reaction zone for the same relative error of $Y_k$. Not with `loss_weighting_p` or `loss_weighting_q`.
++ **Difference with the [loss weighting](#loss-weighting).** The weights depend on the state ($Y_k$ at $t+dt$), not on the increment: points with small increments (burnt gases) keep the same weight as the reaction zone for the same relative error of $Y_k$. Not with `loss_weighting_p > 0`, which is another measure of the error.
++ **Density factor.** `loss_weighting_q` does not change the measure of the error, only the share of each region of $\Omega$ in the loss: with $q > 0$, $w_{ik}$ is multiplied by $\max(N_{\text{bin}(i)}, \text{min\_count})^{-q}$ of the [loss weighting](#loss-weighting), before the normalization, so that each bin of $\log_{10}\Omega$ has the same share for $q = 1$, as `undersample_Omega` without discarding points.
 
 # Uncertainty weighting
 

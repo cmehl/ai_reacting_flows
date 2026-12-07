@@ -139,14 +139,17 @@ class NN_manager():
             if self.loss_weighting_eps is None:
                 raise ValueError("loss_weighting_eps must be given with loss_weighting_p or loss_weighting_q > 0")
 
-        # Solver-like weights (tools/loss_weighting.py): only for increments of ln Y, with the MSE loss, alone
+        # Solver-like weights (tools/loss_weighting.py): only for increments of ln Y, with the MSE loss, optionally
+        # times the density factor of loss_weighting_q
         if self.solver_weighting:
             if not (self.output_omegas and self.log_transform_Y == 1):
                 raise ValueError("loss_weighting_Y_star needs output_omegas: true and log_transform_Y: 1 (increments of ln Y)")
             if str(self.loss_name).lower() != "mse":
                 raise ValueError("loss_weighting_Y_star needs the MSE loss")
-            if self.loss_weighting:
-                raise ValueError("loss_weighting_Y_star cannot be used with loss_weighting_p or loss_weighting_q > 0")
+            if self.loss_weighting_p > 0.0:
+                raise ValueError("loss_weighting_Y_star cannot be used with loss_weighting_p > 0 (two measures of the error)")
+            if self.loss_weighting_per_species:
+                raise ValueError("loss_weighting_Y_star cannot be used with loss_weighting_per_species")
 
         if self.precision not in ["float32", "float64"]:
             raise ValueError(f"precision must be float32 or float64, got {self.precision}")
@@ -628,12 +631,13 @@ class NN_manager():
             print(f"    >> {msg}")
             self._log(msg)
 
-        # Solver-like weights of the loss, from the reference mass fractions at t+dt, validation normalized as training
+        # Solver-like weights of the loss, from the reference mass fractions at t+dt, times the density factor of
+        # loss_weighting_q computed above (W_train, W_val), validation normalized as training
         if self.solver_weighting:
             _, Yk_train = self._physical_Yk(X_train, Y_train, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std)
             _, Yk_val = self._physical_Yk(X_val, Y_val, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std)
-            W_train, ref = solver_weights(Yk_train, Yscaler_std, self.loss_weighting_Y_star)
-            W_val, _ = solver_weights(Yk_val, Yscaler_std, self.loss_weighting_Y_star, ref)
+            W_train, ref = solver_weights(Yk_train, Yscaler_std, self.loss_weighting_Y_star, density=W_train)
+            W_val, _ = solver_weights(Yk_val, Yscaler_std, self.loss_weighting_Y_star, density=W_val, ref=ref)
 
             # Mean weight of each species: its share of the loss for the same scaled error
             msg = (f"LOSS_WEIGHTS cluster={i_cluster}, Y_star={self.loss_weighting_Y_star:.1e}, min={W_train.min():.3e}, "

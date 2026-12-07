@@ -84,7 +84,7 @@ learning:
   loss_weighting_per_species: false  # One weight per point and per species (default false)
 
   # Solver-like weights of the loss: error (delta Y_k / (Y_k + Y_star))^2, as CVODE with rtol and atol = rtol Y_star
-  loss_weighting_Y_star: 1.0e-06     # Y_k [-] below which the error is absolute (Cantera: 1e-15 / 1e-9), not with p or q (default null: none)
+  loss_weighting_Y_star: 1.0e-06     # Y_k [-] below which the error is absolute (Cantera: 1e-15 / 1e-9), with q > 0: times the density factor, not with p (default null: none)
 
   # Learnable species weights (Kendall et al. 2018, work in progress, for tests only)
   uncertainty_weighting: false       # (default false)
