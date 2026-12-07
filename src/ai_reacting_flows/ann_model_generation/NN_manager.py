@@ -529,6 +529,9 @@ class NN_manager():
         Omega = increment_norm(omega, std)
         rows = error_per_decade(Omega, err, w)
 
+        # Folder of the plots of shares (loss and gradients)
+        os.makedirs(f"{self.directory}/training/cluster_{i_cluster}/shares", exist_ok=True)
+
         msg = f"ERROR_VS_OMEGA cluster={i_cluster}, {tag}, median_error={np.median(err):.3e}"
         print(f"    >> {msg}")
         self._log(msg)
@@ -563,7 +566,7 @@ class NN_manager():
 
     def _log_gradient_shares(self, i_cluster, model, X_val, Y_val, W_val, labels, bin_names, variable, tag):
         """Log and plot the gradients of the loss of the validation points per bin (tools/gradient_shares.py), in
-        training/cluster_<i>/: shares of the points, of the loss and of the norms of the gradients, cosine of the
+        training/cluster_<i>/shares/: shares of the points, of the loss and of the norms of the gradients, cosine of the
         gradient of each bin with the total gradient (gradient_share_<variable>_<tag>.png), cosines between bins
         (gradient_cosines_<variable>_<tag>.png). labels (n): bin of each point, bin_names: name of each bin,
         variable: Omega or progvar (log lines GRADIENT_VS_OMEGA, GRADIENT_VS_PROGVAR)."""
@@ -579,7 +582,7 @@ class NN_manager():
                    f"gradient_share={gs:.3f}, cos_total={ct:+.3f}")
             self._log(msg)
 
-        folder = f"{self.directory}/training/cluster_{i_cluster}"
+        folder = f"{self.directory}/training/cluster_{i_cluster}/shares"
         xlabel = r"Decade of $\log_{10}\Omega$" if variable == "Omega" else "Progress variable c [-] (bin centre)"
         x = np.arange(len(bins))
 
@@ -619,7 +622,7 @@ class NN_manager():
     def _plot_loss_share_vs_progvar(self, i_cluster, progvar, loss, tag):
         """Shares of the validation points and of their loss (as trained: weighted if loss weights are used) in 20 bins of
         progress variable c [-] (clipped to [0, 1]) over the range of c of the cluster, in
-        training/cluster_<i>/loss_share_progvar_<tag>.png. progvar (n), loss: loss of each point (n), sum over its
+        training/cluster_<i>/shares/loss_share_progvar_<tag>.png. progvar (n), loss: loss of each point (n), sum over its
         species of w r^2."""
 
         c = np.clip(progvar, 0.0, 1.0)
@@ -637,14 +640,14 @@ class NN_manager():
         ax.set_xlabel("Progress variable c [-]")
         ax.legend()
         fig.tight_layout()
-        fig.savefig(f"{self.directory}/training/cluster_{i_cluster}/loss_share_progvar_{tag}.png")
+        fig.savefig(f"{self.directory}/training/cluster_{i_cluster}/shares/loss_share_progvar_{tag}.png")
         plt.close(fig)
 
 
     def _plot_error_vs_Omega(self, i_cluster, rows, tag):
         """Plots per decade of Omega (rows of error_per_decade), in training/cluster_<i>/, with the tag (epoch) at the
         end of the names: numbers of points (Omega_points_<tag>.png), shares of points and of the loss
-        (Omega_loss_share_<tag>.png), median absolute error, in units of the standard
+        (shares/Omega_loss_share_<tag>.png), median absolute error, in units of the standard
         deviations of the outputs (Omega_absolute_error_<tag>.png), median relative error and relative error of the
         decade e_decade (Omega_relative_error_<tag>.png)."""
 
@@ -673,7 +676,7 @@ class NN_manager():
         ax.set_xticks(x, decades)
         ax.set_xlabel(r"Decade of $\log_{10}\Omega$")
         fig.tight_layout()
-        fig.savefig(f"{folder}/Omega_loss_share_{tag}.png")
+        fig.savefig(f"{folder}/shares/Omega_loss_share_{tag}.png")
         plt.close(fig)
 
         # Absolute error of each decade: its plateau at small Omega is the error the network can reach

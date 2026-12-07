@@ -5,7 +5,7 @@ Check:
 - bin_gradients: the losses of the bins add up to the loss of all the points, their gradients to its gradient (with
   and without loss weights); cosines between bins in [-1, 1], 1 on the diagonal; the .grad of the parameters are
   not changed.
-- NN_manager with omega_diagnostics_epochs: plots gradient_share_Omega and gradient_cosines_Omega at the selected
+- NN_manager with omega_diagnostics_epochs: plots shares/gradient_share_Omega and shares/gradient_cosines_Omega at the selected
   epoch and for the best model, log lines GRADIENT_VS_OMEGA (the H2 learning database of the tests has no progress
   variable: no plot per progress variable).
 
@@ -62,7 +62,7 @@ def test_gradient_plots(tmp_path):
 
     NN_manager().train_all_clusters()
 
-    folder = tmp_path / "MODELS" / "MODEL_TEST" / "training" / "cluster_0"
+    folder = tmp_path / "MODELS" / "MODEL_TEST" / "training" / "cluster_0" / "shares"
     names = sorted(f for f in os.listdir(folder) if f.startswith("gradient_"))
     assert len(names) == 4
     assert "gradient_share_Omega_epoch00001.png" in names and "gradient_cosines_Omega_epoch00001.png" in names
