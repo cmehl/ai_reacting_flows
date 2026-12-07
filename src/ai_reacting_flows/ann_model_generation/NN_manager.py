@@ -541,14 +541,46 @@ class NN_manager():
 
         self._plot_error_vs_Omega(i_cluster, rows, tag)
 
+        # Shares of points and of the loss per bin of progress variable
+        progvar = self.read_progvar_val(i_cluster)
+        if progvar is not None:
+            loss = err**2 if w is None else w * err**2
+            self._plot_loss_share_vs_progvar(i_cluster, progvar, loss, tag)
+
+
+    def _plot_loss_share_vs_progvar(self, i_cluster, progvar, loss, tag):
+        """Shares of the validation points and of their loss (as trained: weighted if loss weights are used) in 20 bins of
+        progress variable c [-] (clipped to [0, 1]) over the range of c of the cluster, in
+        training/cluster_<i>/loss_share_progvar_<tag>.png. progvar (n), loss: loss of each point (n), sum over its
+        species of w r^2."""
+
+        c = np.clip(progvar, 0.0, 1.0)
+        edges = np.linspace(c.min(), c.max(), 21)
+        points_share, _ = np.histogram(c, bins=edges)
+        loss_share, _ = np.histogram(c, bins=edges, weights=loss)
+
+        fig, ax = plt.subplots()
+        centers = 0.5 * (edges[1:] + edges[:-1])
+        width = 0.4 * (edges[1] - edges[0])
+        ax.bar(centers - width / 2, points_share / points_share.sum(), width, color="grey", label="Points")
+        ax.bar(centers + width / 2, loss_share / loss_share.sum(), width, color="r", label="Loss")
+        ax.set_yscale("log")
+        ax.set_ylabel("Share [-]")
+        ax.set_xlabel("Progress variable c [-]")
+        ax.legend()
+        fig.tight_layout()
+        fig.savefig(f"{self.directory}/training/cluster_{i_cluster}/loss_share_progvar_{tag}.png")
+        plt.close(fig)
+
 
     def _plot_error_vs_Omega(self, i_cluster, rows, tag):
         """Plots per decade of Omega (rows of error_per_decade), in training/cluster_<i>/, with the tag (epoch) at the
-        end of the names: numbers of points (Omega_points_<tag>.png), median absolute error, in units of the standard
+        end of the names: numbers of points (Omega_points_<tag>.png), shares of points and of the loss
+        (Omega_loss_share_<tag>.png), median absolute error, in units of the standard
         deviations of the outputs (Omega_absolute_error_<tag>.png), median relative error and relative error of the
         decade e_decade (Omega_relative_error_<tag>.png)."""
 
-        decades, n_points, median_err, median_ratio, _, e_decade = map(np.array, zip(*rows))
+        decades, n_points, median_err, median_ratio, loss_share, e_decade = map(np.array, zip(*rows))
         x = np.arange(len(decades))     # One position per decade present (no gap for Omega = 0, at the floor)
         folder = f"{self.directory}/training/cluster_{i_cluster}"
 
@@ -561,6 +593,19 @@ class NN_manager():
         ax.set_xlabel(r"Decade of $\log_{10}\Omega$")
         fig.tight_layout()
         fig.savefig(f"{folder}/Omega_points_{tag}.png")
+        plt.close(fig)
+
+        # Shares of points and of the loss (as trained: weighted if loss weights are used)
+        fig, ax = plt.subplots()
+        ax.bar(x - 0.2, n_points / n_points.sum(), 0.4, color="grey", label="Points")
+        ax.bar(x + 0.2, loss_share, 0.4, color="r", label="Loss")
+        ax.set_yscale("log")
+        ax.set_ylabel("Share [-]")
+        ax.legend()
+        ax.set_xticks(x, decades)
+        ax.set_xlabel(r"Decade of $\log_{10}\Omega$")
+        fig.tight_layout()
+        fig.savefig(f"{folder}/Omega_loss_share_{tag}.png")
         plt.close(fig)
 
         # Absolute error of each decade: its plateau at small Omega is the error the network can reach
@@ -1044,6 +1089,18 @@ class NN_manager():
             grp = h5file_r[f"CLUSTER_{i_cluster}"]
 
             return grp['Y_rollout_train'][:], grp['Y_rollout_val'][:], grp['Y_N2_train'][:], grp['Y_N2_val'][:]
+
+    def read_progvar_val(self, i_cluster):
+        """Progress variable [-] of the validation points (n_val), None for databases processed before it was stored."""
+
+        with h5py.File(f"{self.dataset_path:s}/training_data.h5", 'r') as h5file_r:
+
+            grp = h5file_r[f"CLUSTER_{i_cluster}"]
+
+            if "Prog_var_val" not in grp:
+                return None
+
+            return grp['Prog_var_val'][:]
 
     def get_scalers_stats(self, i_cluster):
 

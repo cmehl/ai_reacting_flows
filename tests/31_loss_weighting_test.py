@@ -213,11 +213,11 @@ def test_error_vs_Omega_log(tmp_path):
     folder = tmp_path / "MODELS" / "MODEL_TEST" / "training" / "cluster_0"
     best = [f for f in os.listdir(folder) if f.startswith("Omega_points_best_epoch")]
     assert len(best) == 1 and "ERROR_VS_OMEGA cluster=0, epoch00001, median_error=" in log
-    for name in ["Omega_points", "Omega_absolute_error", "Omega_relative_error"]:
+    for name in ["Omega_points", "Omega_loss_share", "Omega_absolute_error", "Omega_relative_error"]:
         assert os.path.isfile(folder / f"{name}_epoch00001.png")
         assert os.path.isfile(folder / best[0].replace("Omega_points", name))
     assert sorted(f for f in os.listdir(folder) if f.startswith("Omega")) == sorted(
-        [f"{name}_{tag}.png" for name in ["Omega_points", "Omega_absolute_error", "Omega_relative_error"]
+        [f"{name}_{tag}.png" for name in ["Omega_points", "Omega_loss_share", "Omega_absolute_error", "Omega_relative_error"]
          for tag in ["epoch00001", best[0][len("Omega_points_"):-4]]])
     for name in glob.glob(str(tmp_path / "nn_training_*.log")):
         os.remove(name)
