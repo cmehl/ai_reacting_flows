@@ -178,7 +178,7 @@ def test_species_loss_weighting_training(tmp_path):
     manager.train_all_clusters()
     log = open(glob.glob(str(tmp_path / "nn_training_*.log"))[0]).read()
     assert "LOSS_WEIGHTS cluster=0" in log and "median(|omega_k|)/sigma_k" in log and "val_loss_unweighted=" in log
-    shares = [float(line.split("loss_share=")[1]) for line in log.splitlines() if "best_epoch" in line and "loss_share=" in line]
+    shares = [float(line.split("loss_share=")[1]) for line in log.splitlines() if "ERROR_VS_OMEGA" in line and "best_epoch" in line and "loss_share=" in line]
     assert np.isclose(sum(shares), 1.0, atol=1.0e-2)
 
 

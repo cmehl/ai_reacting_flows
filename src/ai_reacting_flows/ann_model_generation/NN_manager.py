@@ -17,7 +17,8 @@ import torch.optim as optim
 import ai_reacting_flows.tools.utilities as utils
 import ai_reacting_flows.tools.transforms as transforms
 from ai_reacting_flows.tools.element_projection import project_elements
-from ai_reacting_flows.tools.loss_weighting import increment_norm, increment_weights, species_increment_weights, error_per_decade, effective_fraction
+from ai_reacting_flows.tools.loss_weighting import increment_norm, increment_weights, species_increment_weights, error_per_decade, effective_fraction, Omega_decades
+from ai_reacting_flows.tools.gradient_shares import bin_gradients
 from ai_reacting_flows.ann_model_generation.NN_models import MLPModel, PerSpeciesMLP, DeepONet, DeepONet_shift
 import ai_reacting_flows.ann_model_generation.Custom_layers as CLayers
 from ai_reacting_flows.databases_processing.processing_parameters import read_processing_parameters, MECHANISM_FILE
@@ -541,11 +542,78 @@ class NN_manager():
 
         self._plot_error_vs_Omega(i_cluster, rows, tag)
 
+        # Gradients of the loss per decade of Omega
+        decades = Omega_decades(Omega)
+        self._log_gradient_shares(i_cluster, model, X_val, Y_val, W_val, decades, {d: str(d) for d in np.unique(decades)},
+                                  "Omega", tag)
+
         # Shares of points and of the loss per bin of progress variable
         progvar = self.read_progvar_val(i_cluster)
         if progvar is not None:
             loss = err**2 if w is None else w * err**2
             self._plot_loss_share_vs_progvar(i_cluster, progvar, loss, tag)
+
+            # Gradients of the loss per bin of progress variable (bins of loss_share_progvar)
+            c = np.clip(progvar, 0.0, 1.0)
+            edges = np.linspace(c.min(), c.max(), 21)
+            bins_c = np.clip(np.searchsorted(edges, c, side="right") - 1, 0, 19)
+            self._log_gradient_shares(i_cluster, model, X_val, Y_val, W_val, bins_c,
+                                      {j: f"{0.5 * (edges[j] + edges[j + 1]):.3g}" for j in range(20)}, "progvar", tag)
+
+
+    def _log_gradient_shares(self, i_cluster, model, X_val, Y_val, W_val, labels, bin_names, variable, tag):
+        """Log and plot the gradients of the loss of the validation points per bin (tools/gradient_shares.py), in
+        training/cluster_<i>/: shares of the points, of the loss and of the norms of the gradients, cosine of the
+        gradient of each bin with the total gradient (gradient_share_<variable>_<tag>.png), cosines between bins
+        (gradient_cosines_<variable>_<tag>.png). labels (n): bin of each point, bin_names: name of each bin,
+        variable: Omega or progvar (log lines GRADIENT_VS_OMEGA, GRADIENT_VS_PROGVAR)."""
+
+        bins, n_points, losses, norms, cos_total, cos_bins = bin_gradients(model, X_val, Y_val, W_val, labels)
+        names = [bin_names[b] for b in bins]
+        points_share = n_points / n_points.sum()
+        loss_share = losses / losses.sum()
+        grad_share = norms / norms.sum()
+
+        for name, n, ls, gs, ct in zip(names, n_points, loss_share, grad_share, cos_total):
+            msg = (f"GRADIENT_VS_{variable.upper()} cluster={i_cluster}, {tag}, bin={name}, n={n}, loss_share={ls:.3f}, "
+                   f"gradient_share={gs:.3f}, cos_total={ct:+.3f}")
+            self._log(msg)
+
+        folder = f"{self.directory}/training/cluster_{i_cluster}"
+        xlabel = r"Decade of $\log_{10}\Omega$" if variable == "Omega" else "Progress variable c [-] (bin centre)"
+        x = np.arange(len(bins))
+
+        # Shares of points, loss and gradient norms, and cosine with the total gradient
+        fig, ax = plt.subplots(figsize=(8, 4.8))
+        ax.bar(x - 0.27, points_share, 0.27, color="grey", label="Points")
+        ax.bar(x, loss_share, 0.27, color="r", label="Loss")
+        ax.bar(x + 0.27, grad_share, 0.27, color="b", label=r"Gradient norm $\|g_b\|$")
+        ax.set_yscale("log")
+        ax.set_ylabel("Share [-]")
+        ax.set_xticks(x, names, rotation=45 if variable == "progvar" else 0)
+        ax.set_xlabel(xlabel)
+        ax2 = ax.twinx()
+        ax2.plot(x, cos_total, color="k", marker="o", label=r"$\cos(g_b, g)$")
+        ax2.axhline(0.0, ls="--", color="k", lw=0.8)
+        ax2.set_ylim(-1.05, 1.05)
+        ax2.set_ylabel(r"Cosine with the total gradient $\cos(g_b, g)$")
+        handles = ax.get_legend_handles_labels()[0] + ax2.get_legend_handles_labels()[0]
+        ax.legend(handles=handles, loc="upper left", fontsize=8)
+        fig.tight_layout()
+        fig.savefig(f"{folder}/gradient_share_{variable}_{tag}.png")
+        plt.close(fig)
+
+        # Cosines between the gradients of the bins: < 0, bins competing for the same parameters
+        fig, ax = plt.subplots(figsize=(6.4, 5.4))
+        im = ax.imshow(cos_bins, vmin=-1.0, vmax=1.0, cmap="RdBu_r")
+        ax.set_xticks(x, names, rotation=90)
+        ax.set_yticks(x, names)
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel(xlabel)
+        fig.colorbar(im, ax=ax, label=r"$\cos(g_a, g_b)$")
+        fig.tight_layout()
+        fig.savefig(f"{folder}/gradient_cosines_{variable}_{tag}.png")
+        plt.close(fig)
 
 
     def _plot_loss_share_vs_progvar(self, i_cluster, progvar, loss, tag):
