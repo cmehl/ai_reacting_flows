@@ -156,9 +156,10 @@ In `training_data.h5`, each group `CLUSTER_<i>` contains:
 + `X_train`, `X_val`: inputs (`Temperature`, $Y_k$, and $dt$ for multi-dt), transformed and standardized. Columns end with `_X`.
 + `Y_train`, `Y_val`: outputs ($Y_k$ or their differences), transformed and standardized. Columns end with `_Y`.
 + `Xscaler`, `Yscaler`: mean and variance of each column, used for standardization.
++ `Prog_var_val`: progress variable [-] of the validation points (plots of the share of the loss per bin of progress variable at training; databases processed before it was stored have no such plot).
 + With `rollout: true`, `Y_rollout_train`, `Y_rollout_val`: mass fractions after each step, transformed but not scaled nor as differences, shape (points, `rollout_steps`, species), and `Y_N2_train`, `Y_N2_val`: N2 mass fraction at $t$ [-] (0 if N2 is predicted). `Y_train`, `Y_val` remain the outputs of the first step.
 
-`Pressure`, `Prog_var` and `HRR` are not kept, nor `N2` unless `with_N_chemistry: true`.
+`Pressure`, `HRR` and `Prog_var` (except `Prog_var_val`) are not kept as inputs, nor `N2` unless `with_N_chemistry: true`.
 
 The processing parameters are stored as attributes of `training_data.h5` (`dt_var`, `rollout`, `fuel`, transforms, `threshold`, `lambda_bct`, `output_omegas`, `with_N_chemistry`, `log_excluded_species`, clustering, number of clusters, `pv_species`). Training and testing read them there, and use the mechanism copy `mech_detailed.yaml`, so the YAML files of database processing and generation are not read again. Databases processed before this was introduced are still read through their YAML files.
 
@@ -179,7 +180,7 @@ MODELS/MODEL_<suffix>/
 ├── nnice_model.h5                        everything NNICE needs, in one file (see below)
 ├── kmeans_model.pkl, ...                 copy of the clustering files
 ├── networks_params.yaml, <mechanism>     copies of the inputs
-└── training/cluster_<i>/                 loss.png, mass_conservation.png, elements_conservation.png, Omega_*_<epoch>.png (see omega_diagnostics_epochs)
+└── training/cluster_<i>/                 loss.png, mass_conservation.png, elements_conservation.png, Omega_*_<epoch>.png, loss_share_progvar_<epoch>.png (see omega_diagnostics_epochs)
                                           (rollout: rollout_val_loss_per_step.csv, validation loss of each step with the best model)
 ```
 
@@ -350,7 +351,7 @@ Cases are sampled in the given bounds with Latin hypercube sampling.
 | `learning.plateau_factor`, `learning.plateau_patience` | `ReduceLROnPlateau`: the learning rate is multiplied by `plateau_factor` after `plateau_patience` validations without improvement of the validation loss, i.e. `plateau_patience` × `val_every` epochs (optional, defaults 0.5 and 10) |
 | `learning.batch_size` | Default 2048 |
 | `learning.epochs_list` | Number of epochs, one per cluster |
-| `learning.omega_diagnostics_epochs` | With `output_omegas: true`: epochs (from 0) at which the errors and loss share per decade of $\Omega$ are logged (`ERROR_VS_OMEGA`), and the numbers of points, absolute errors and relative errors plotted in `training/cluster_<i>/Omega_points_epoch<e>.png`, `Omega_absolute_error_epoch<e>.png`, `Omega_relative_error_epoch<e>.png` (see [theory](docs/theory.md#loss-weighting)). They are always computed for the model kept after training (`_best_epoch<e>`). Default `[]` |
+| `learning.omega_diagnostics_epochs` | With `output_omegas: true`: epochs (from 0) at which the errors and loss share per decade of $\Omega$ are logged (`ERROR_VS_OMEGA`), and the numbers of points, absolute errors and relative errors plotted in `training/cluster_<i>/Omega_points_epoch<e>.png`, `Omega_absolute_error_epoch<e>.png`, `Omega_relative_error_epoch<e>.png`, and the shares of the points and of the loss (as trained, weighted if loss weights are used) per decade of $\Omega$ (`Omega_loss_share_epoch<e>.png`) and per bin of progress variable (`loss_share_progvar_epoch<e>.png`, 20 bins over the range of the cluster, if `Prog_var_val` is in `training_data.h5`) (see [theory](docs/theory.md#loss-weighting)). They are always computed for the model kept after training (`_best_epoch<e>`). Default `[]` |
 | `learning.val_every` | Validation is computed every `val_every` epochs (default 10) |
 | `learning.rollout_start_epoch` | With a rollout database: training on the first step only before this epoch, on all the steps after, to save time (one network pass instead of `rollout_steps`). The validation loss stays on all the steps, and the learning rate schedule is not restarted. Default 0 (rollout from the start) |
 | `learning.rollout_target` | With a rollout database: `state` (default), loss on the error of the predicted state at each step; `increment`, loss on the predicted increment compared to the true increment of the reference trajectory, as in Liu et al. (2026): the error added at each step, not the accumulated one (see [theory](docs/theory.md#rollout-training)). `increment` needs `output_omegas: true` |

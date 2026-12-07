@@ -1097,9 +1097,9 @@ class LearningDatabase(object):
             # Train validation split
             if self.rollout:
                 # Same draw for all arrays: rows stay aligned
-                X_train, X_val, Y_train, Y_val, Y_rollout_train, Y_rollout_val, Y_N2_train, Y_N2_val = train_test_split(X_p, Y_p, Y_rollout_p, Y_N2_p, train_size=self.train_set_size, random_state=seed)
+                X_train, X_val, Y_train, Y_val, Y_rollout_train, Y_rollout_val, Y_N2_train, Y_N2_val, _, progvar_val = train_test_split(X_p, Y_p, Y_rollout_p, Y_N2_p, progvar, train_size=self.train_set_size, random_state=seed)
             else:
-                X_train, X_val, Y_train, Y_val = train_test_split(X_p, Y_p, train_size=self.train_set_size, random_state=seed)
+                X_train, X_val, Y_train, Y_val, _, progvar_val = train_test_split(X_p, Y_p, progvar, train_size=self.train_set_size, random_state=seed)
 
             # === SCALERS ===
             # NORMALIZING X
@@ -1145,6 +1145,8 @@ class LearningDatabase(object):
             #
             dset_Y_val = grp.create_dataset('Y_val', data = Y_val)
             dset_Y_val.attrs['cols'] = np.array(Y_val.columns, dtype=object)
+            #
+            grp.create_dataset('Prog_var_val', data = progvar_val)   # Progress variable [-] of the validation points (loss share plots of training)
             #
             if self.rollout:
                 grp.create_dataset('Y_rollout_train', data = Y_rollout_train).attrs['cols'] = np.array(Y_train.columns, dtype=object)
