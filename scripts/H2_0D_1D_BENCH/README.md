@@ -1,0 +1,30 @@
+# H2/air benchmark: 0D ignition and 1D premixed flames
+
+Flamelets database of H2/air at 1 atm (`dtb_params_flmts.yaml`), with a time step of 5e-7 s:
+- 0D constant-pressure ignition: 400 reactors, $\phi$ in [0.5, 1.5], $T_0$ in [1600, 1800] K;
+- 1D freely propagating premixed flames: 80 flames, $T_0$ = 300 K, $\phi$ in [0.7, 1.3].
+
+Each 0D reactor ends when its temperature changes by less than 0.01 K over a time step (`dT_tolerance`), or at 1 ms.
+`T_eq_tolerance` (100 K) is not active: with `mech_H2.yaml` (irreversible forward/backward reactions), the reactors
+rest 0.6 to 5.4 K below the HP equilibrium, which a tolerance of a few K would never reach. The kinetic steady state
+of each reactor is added 100 times (`steady_state_points`), so that the end of the trajectories is in the database.
+
+20 % of the cases of each type are set aside by the generation (`sim_test_0D.csv`, `sim_test_1D_prem.csv`) and are
+the test cases of `nn_testing.yaml`, which ends the 0D cases as the generation. The learning database is `dtb`,
+with the inactive points kept (`skip_inactive_points` commented in `dtb_processing.py`: to remove them, uncomment it
+and change `database_name` and `database_path`). The tests use the element correction `yk_renormalization: 3`. The
+model is written in `MODELS/MODEL_<model_name_suffix>/`.
+
+# Usage
+
+After installing the package (see the main `README.md`), replace `X` with the number of cores:
+
+```bash
+mpirun -n X python generate_0D_dtb.py
+python dtb_processing.py
+python ann_model_learning.py
+mpirun -n X python ann_model_testing.py
+```
+
+On orion, the training can be submitted with `sbatch ann_training_gpu.sh` (one GPU), `ann_training_cpu.sh` or
+`ann_training_multi_gpu.sh` (several trainings at once, e.g. a seed study).
