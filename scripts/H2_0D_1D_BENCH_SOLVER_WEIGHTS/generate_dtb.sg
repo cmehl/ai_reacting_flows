@@ -1,0 +1,15 @@
+#!/bin/bash
+#SBATCH -J Python                  # Request name
+#SBATCH -N 1                    # Number of tasks to use
+#SBATCH --ntasks-per-node 64       # Number of tasks per node to use
+#SBATCH -t 0-10:00:00                   # Elapsed time limit in seconds
+#SBATCH -o job.o%j                  # Standard output. %j is the job id
+#SBATCH -e job.e%j                  # Error output. %j is the job id
+#SBATCH -q normal                # Class Job
+#SBATCH --wckey vkm03001            # Project ID
+#
+set -x
+ulimit -s unlimited
+
+#
+mpirun -np 64 python generate_0D_dtb.py
