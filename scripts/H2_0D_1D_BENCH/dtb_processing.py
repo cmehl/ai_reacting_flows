@@ -12,8 +12,8 @@ database = LearningDatabase()
 database.apply_temperature_threshold()
 
 # Inactive states (chemistry negligible over dt [s], time step of the database)
-database.skip_inactive_points(dt=5.0e-7, scatter_vars=["Temperature", "H2O"])   # scatter_vars: plot of the kept and removed points
-database.compare_resampled_pdfs("Temperature")   # T distribution before and after the removal
+#database.skip_inactive_points(dt=5.0e-7, scatter_vars=["Temperature", "H2O"])   # scatter_vars: plot of the kept and removed points
+#database.compare_resampled_pdfs("Temperature")   # T distribution before and after the removal
 
 # Undersampling (at most one): n_samples below the size of the database
 # database.undersample_HRR("Temperature", "H2O", hrr_func = fHRR, keep_low_c = True, n_samples = 1000000, n_bins = 100, plot_distrib = True)

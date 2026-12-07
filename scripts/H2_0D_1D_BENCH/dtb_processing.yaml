@@ -2,7 +2,7 @@ database_params:
   database_type: flamelets
   dtb_folder_suffix: H2_0D_1D_BENCH
   dtb_file: solutions.h5
-  database_name: dtb_skipped
+  database_name: dtb
   dt_var: false
   rollout: false              # Database from time_step_type: rollout (default false)
   fuel: H2

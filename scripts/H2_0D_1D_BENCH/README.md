@@ -10,11 +10,10 @@ rest 0.6 to 5.4 K below the HP equilibrium, which a tolerance of a few K would n
 of each reactor is added 100 times (`steady_state_points`), so that the end of the trajectories is in the database.
 
 20 % of the cases of each type are set aside by the generation (`sim_test_0D.csv`, `sim_test_1D_prem.csv`) and are
-the test cases of `nn_testing.yaml`, which ends the 0D cases as the generation. `dtb_processing.py` removes the
-inactive points (`skip_inactive_points`) into the learning database `dtb_skipped`; `database_path` of
-`networks_params.yaml` selects the learning database of the training (`dtb`: without removal, from an earlier
-processing). The tests use the element correction `yk_renormalization: 3`. The model is written in
-`MODELS/MODEL_<model_name_suffix>/`.
+the test cases of `nn_testing.yaml`, which ends the 0D cases as the generation. The learning database is `dtb`,
+with the inactive points kept (`skip_inactive_points` commented in `dtb_processing.py`: to remove them, uncomment it
+and change `database_name` and `database_path`). The tests use the element correction `yk_renormalization: 3`. The
+model is written in `MODELS/MODEL_<model_name_suffix>/`.
 
 # Usage
 
