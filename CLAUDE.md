@@ -39,7 +39,7 @@ Each step copies its input YAML into its output folder to document the run.
   `processing_parameters.py` (processing parameters written as attributes of `training_data.h5`, read by training and
   testing; YAML fallback for older databases).
 - `ann_model_generation/` (PyTorch): `NN_manager.py` (training, optionally on rollouts, with the element projection and with increment weights or learnable species weights (uncertainty weighting, work in progress, for tests only) in the loss; losses MSE/L1/Huber,
-  schedulers ExpLR/ReduceLROnPlateau), `NN_models.py` (MLP, PerSpeciesMLP: one MLP per species, DeepONet, DeepONet_shift), `Custom_layers.py`,
+  schedulers ExpLR/ReduceLROnPlateau), `training_diagnostics.py` (errors per decade of Omega, shares of points, loss and gradient per Omega and c, at `omega_diagnostics_epochs`), `NN_models.py` (MLP, PerSpeciesMLP: one MLP per species, DeepONet, DeepONet_shift), `Custom_layers.py`,
   `NN_inference.py` (`NNInference`: ANN chemistry step on a batch of states, shared by `NNTesting` and the stochastic
   reactors; `network_step` returns the intermediate values of the step), `nnice_export.py` (`nnice_model.h5`: networks,
   scalers, transforms, clustering and reference values for NNICE, written at the end of training; format described in
@@ -48,7 +48,7 @@ Each step copies its input YAML into its output folder to document the run.
 - `tools/`: `utilities.py` (phi <-> Y_k, element/atomic matrices from Cantera, adiabatic flame, 0D reactor, `PRINT`),
   `transforms.py` (log/Box-Cox transforms, scaling, network output to Y_k, k-means features: shared by
   `LearningDatabase`, `NN_manager` and `NNTesting`), `element_projection.py` (element correction `yk_renormalization: 3`,
-  numpy and torch: shared by `NNInference` and `NN_manager`), `skip_inactive.py` (inactive states, criterion `log` of OneDCombustion: shared by `LearningDatabase` and `NNTesting`), `loss_weighting.py` (increment weights of the training loss, one per point or per point and species; work in progress), `gradient_shares.py` (gradient of the loss per bin of Omega or progress variable: training diagnostics of `NN_manager`), `hfrd.py` (HFRD data augmentation, `augment_dataset`: shared by `DatabaseFlamelets` and `ParticlesCloud`), `pca_tools.py`.
+  numpy and torch: shared by `NNInference` and `NN_manager`), `skip_inactive.py` (inactive states, criterion `log` of OneDCombustion: shared by `LearningDatabase` and `NNTesting`), `loss_weighting.py` (increment weights of the training loss, one per point or per point and species; work in progress), `gradient_shares.py` (gradient of the loss per bin of Omega or progress variable: used by `training_diagnostics.py`), `hfrd.py` (HFRD data augmentation, `augment_dataset`: shared by `DatabaseFlamelets` and `ParticlesCloud`), `pca_tools.py`.
 
 ## Other folders
 

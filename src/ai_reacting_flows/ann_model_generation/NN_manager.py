@@ -17,12 +17,12 @@ import torch.optim as optim
 import ai_reacting_flows.tools.utilities as utils
 import ai_reacting_flows.tools.transforms as transforms
 from ai_reacting_flows.tools.element_projection import project_elements
-from ai_reacting_flows.tools.loss_weighting import increment_norm, increment_weights, species_increment_weights, error_per_decade, effective_fraction, Omega_decades
-from ai_reacting_flows.tools.gradient_shares import bin_gradients
+from ai_reacting_flows.tools.loss_weighting import increment_norm, increment_weights, species_increment_weights, effective_fraction
 from ai_reacting_flows.ann_model_generation.NN_models import MLPModel, PerSpeciesMLP, DeepONet, DeepONet_shift
 import ai_reacting_flows.ann_model_generation.Custom_layers as CLayers
 from ai_reacting_flows.databases_processing.processing_parameters import read_processing_parameters, MECHANISM_FILE
 from ai_reacting_flows.ann_model_generation.nnice_export import export_nnice_model
+from ai_reacting_flows.ann_model_generation.training_diagnostics import increment_diagnostics
 
 torch.set_default_dtype(torch.float64)
 
@@ -506,205 +506,6 @@ class NN_manager():
         return torch.stack(losses)
 
 
-    def _log_error_vs_Omega(self, i_cluster, model, X_val, Y_val, Yscaler_mean, Yscaler_std, W_val, tag):
-        """Log and plot the errors of the validation points per decade of Omega (see tools/loss_weighting.py), for
-        outputs that are increments. Error of the network output, in units of the standard deviations of the outputs.
-        W_val: loss weights (n, 1) or (n, n_species) of the validation points, None for the usual loss. tag: epoch of the model, in the
-        log lines and the names of the plots (e.g. epoch00100, or best_epoch00480 for the model kept after training)."""
-
-        model.eval()
-        with torch.no_grad():
-            r = model(X_val) - Y_val
-        model.train()
-        err = torch.linalg.norm(r, dim=1).cpu().numpy()
-
-        std = Yscaler_std.cpu().numpy()
-        omega = transforms.unscale(Y_val.cpu().numpy(), Yscaler_mean.cpu().numpy(), std)
-
-        # Weight of each point in the shares of the loss: w err^2 = sum_k w_k r_k^2 (one weight per species or per point)
-        w = None
-        if W_val is not None:
-            w = torch.sum(W_val * r**2, dim=1).cpu().numpy() / np.maximum(err**2, np.finfo(float).tiny)
-
-        Omega = increment_norm(omega, std)
-        rows = error_per_decade(Omega, err, w)
-
-        # Folder of the plots of shares (loss and gradients)
-        os.makedirs(f"{self.directory}/training/cluster_{i_cluster}/shares", exist_ok=True)
-
-        msg = f"ERROR_VS_OMEGA cluster={i_cluster}, {tag}, median_error={np.median(err):.3e}"
-        print(f"    >> {msg}")
-        self._log(msg)
-
-        for decade, n_points, median_err, median_ratio, loss_share, e_decade in rows:
-            msg = (f"ERROR_VS_OMEGA cluster={i_cluster}, {tag}, log10_Omega={decade}, n={n_points}, "
-                   f"median_error={median_err:.3e}, median_error_over_Omega={median_ratio:.3e}, e_decade={e_decade:.3e}, "
-                   f"loss_share={loss_share:.3f}")
-            print(f"    >> {msg}")
-            self._log(msg)
-
-        self._plot_error_vs_Omega(i_cluster, rows, tag)
-
-        # Gradients of the loss per decade of Omega
-        decades = Omega_decades(Omega)
-        self._log_gradient_shares(i_cluster, model, X_val, Y_val, W_val, decades, {d: str(d) for d in np.unique(decades)},
-                                  "Omega", tag)
-
-        # Shares of points and of the loss per bin of progress variable
-        progvar = self.read_progvar_val(i_cluster)
-        if progvar is not None:
-            loss = err**2 if w is None else w * err**2
-            self._plot_loss_share_vs_progvar(i_cluster, progvar, loss, tag)
-
-            # Gradients of the loss per bin of progress variable (bins of loss_share_progvar)
-            c = np.clip(progvar, 0.0, 1.0)
-            edges = np.linspace(c.min(), c.max(), 21)
-            bins_c = np.clip(np.searchsorted(edges, c, side="right") - 1, 0, 19)
-            self._log_gradient_shares(i_cluster, model, X_val, Y_val, W_val, bins_c,
-                                      {j: f"{0.5 * (edges[j] + edges[j + 1]):.3g}" for j in range(20)}, "progvar", tag)
-
-
-    def _log_gradient_shares(self, i_cluster, model, X_val, Y_val, W_val, labels, bin_names, variable, tag):
-        """Log and plot the gradients of the loss of the validation points per bin (tools/gradient_shares.py), in
-        training/cluster_<i>/shares/: shares of the points, of the loss and of the norms of the gradients, cosine of the
-        gradient of each bin with the total gradient (gradient_share_<variable>_<tag>.png), cosines between bins
-        (gradient_cosines_<variable>_<tag>.png). labels (n): bin of each point, bin_names: name of each bin,
-        variable: Omega or progvar (log lines GRADIENT_VS_OMEGA, GRADIENT_VS_PROGVAR)."""
-
-        bins, n_points, losses, norms, cos_total, cos_bins = bin_gradients(model, X_val, Y_val, W_val, labels)
-        names = [bin_names[b] for b in bins]
-        points_share = n_points / n_points.sum()
-        loss_share = losses / losses.sum()
-        grad_share = norms / norms.sum()
-
-        for name, n, ls, gs, ct in zip(names, n_points, loss_share, grad_share, cos_total):
-            msg = (f"GRADIENT_VS_{variable.upper()} cluster={i_cluster}, {tag}, bin={name}, n={n}, loss_share={ls:.3f}, "
-                   f"gradient_share={gs:.3f}, cos_total={ct:+.3f}")
-            self._log(msg)
-
-        folder = f"{self.directory}/training/cluster_{i_cluster}/shares"
-        xlabel = r"Decade of $\log_{10}\Omega$" if variable == "Omega" else "Progress variable c [-] (bin centre)"
-        x = np.arange(len(bins))
-
-        # Shares of points, loss and gradient norms, and cosine with the total gradient
-        fig, ax = plt.subplots(figsize=(8, 4.8))
-        ax.bar(x - 0.27, points_share, 0.27, color="grey", label="Points")
-        ax.bar(x, loss_share, 0.27, color="r", label="Loss")
-        ax.bar(x + 0.27, grad_share, 0.27, color="b", label=r"Gradient norm $\|g_b\|$")
-        ax.set_yscale("log")
-        ax.set_ylabel("Share [-]")
-        ax.set_xticks(x, names, rotation=45 if variable == "progvar" else 0)
-        ax.set_xlabel(xlabel)
-        ax2 = ax.twinx()
-        ax2.plot(x, cos_total, color="k", marker="o", label=r"$\cos(g_b, g)$")
-        ax2.axhline(0.0, ls="--", color="k", lw=0.8)
-        ax2.set_ylim(-1.05, 1.05)
-        ax2.set_ylabel(r"Cosine with the total gradient $\cos(g_b, g)$")
-        handles = ax.get_legend_handles_labels()[0] + ax2.get_legend_handles_labels()[0]
-        ax.legend(handles=handles, loc="upper left", fontsize=8)
-        fig.tight_layout()
-        fig.savefig(f"{folder}/gradient_share_{variable}_{tag}.png")
-        plt.close(fig)
-
-        # Cosines between the gradients of the bins: < 0, bins competing for the same parameters
-        fig, ax = plt.subplots(figsize=(6.4, 5.4))
-        im = ax.imshow(cos_bins, vmin=-1.0, vmax=1.0, cmap="RdBu_r")
-        ax.set_xticks(x, names, rotation=90)
-        ax.set_yticks(x, names)
-        ax.set_xlabel(xlabel)
-        ax.set_ylabel(xlabel)
-        fig.colorbar(im, ax=ax, label=r"$\cos(g_a, g_b)$")
-        fig.tight_layout()
-        fig.savefig(f"{folder}/gradient_cosines_{variable}_{tag}.png")
-        plt.close(fig)
-
-
-    def _plot_loss_share_vs_progvar(self, i_cluster, progvar, loss, tag):
-        """Shares of the validation points and of their loss (as trained: weighted if loss weights are used) in 20 bins of
-        progress variable c [-] (clipped to [0, 1]) over the range of c of the cluster, in
-        training/cluster_<i>/shares/loss_share_progvar_<tag>.png. progvar (n), loss: loss of each point (n), sum over its
-        species of w r^2."""
-
-        c = np.clip(progvar, 0.0, 1.0)
-        edges = np.linspace(c.min(), c.max(), 21)
-        points_share, _ = np.histogram(c, bins=edges)
-        loss_share, _ = np.histogram(c, bins=edges, weights=loss)
-
-        fig, ax = plt.subplots()
-        centers = 0.5 * (edges[1:] + edges[:-1])
-        width = 0.4 * (edges[1] - edges[0])
-        ax.bar(centers - width / 2, points_share / points_share.sum(), width, color="grey", label="Points")
-        ax.bar(centers + width / 2, loss_share / loss_share.sum(), width, color="r", label="Loss")
-        ax.set_yscale("log")
-        ax.set_ylabel("Share [-]")
-        ax.set_xlabel("Progress variable c [-]")
-        ax.legend()
-        fig.tight_layout()
-        fig.savefig(f"{self.directory}/training/cluster_{i_cluster}/shares/loss_share_progvar_{tag}.png")
-        plt.close(fig)
-
-
-    def _plot_error_vs_Omega(self, i_cluster, rows, tag):
-        """Plots per decade of Omega (rows of error_per_decade), in training/cluster_<i>/, with the tag (epoch) at the
-        end of the names: numbers of points (Omega_points_<tag>.png), shares of points and of the loss
-        (shares/Omega_loss_share_<tag>.png), median absolute error, in units of the standard
-        deviations of the outputs (Omega_absolute_error_<tag>.png), median relative error and relative error of the
-        decade e_decade (Omega_relative_error_<tag>.png)."""
-
-        decades, n_points, median_err, median_ratio, loss_share, e_decade = map(np.array, zip(*rows))
-        x = np.arange(len(decades))     # One position per decade present (no gap for Omega = 0, at the floor)
-        folder = f"{self.directory}/training/cluster_{i_cluster}"
-
-        # Numbers of points
-        fig, ax = plt.subplots()
-        ax.bar(x, n_points, color="grey")
-        ax.set_yscale("log")
-        ax.set_ylabel("Validation points")
-        ax.set_xticks(x, decades)
-        ax.set_xlabel(r"Decade of $\log_{10}\Omega$")
-        fig.tight_layout()
-        fig.savefig(f"{folder}/Omega_points_{tag}.png")
-        plt.close(fig)
-
-        # Shares of points and of the loss (as trained: weighted if loss weights are used)
-        fig, ax = plt.subplots()
-        ax.bar(x - 0.2, n_points / n_points.sum(), 0.4, color="grey", label="Points")
-        ax.bar(x + 0.2, loss_share, 0.4, color="r", label="Loss")
-        ax.set_yscale("log")
-        ax.set_ylabel("Share [-]")
-        ax.legend()
-        ax.set_xticks(x, decades)
-        ax.set_xlabel(r"Decade of $\log_{10}\Omega$")
-        fig.tight_layout()
-        fig.savefig(f"{folder}/shares/Omega_loss_share_{tag}.png")
-        plt.close(fig)
-
-        # Absolute error of each decade: its plateau at small Omega is the error the network can reach
-        fig, ax = plt.subplots()
-        ax.plot(x, median_err, color="k", marker="o")
-        ax.set_yscale("log")
-        ax.set_ylabel(r"Median of $\|r\|$ [-] (units of $\sigma_k$)")
-        ax.set_xticks(x, decades)
-        ax.set_xlabel(r"Decade of $\log_{10}\Omega$")
-        fig.tight_layout()
-        fig.savefig(f"{folder}/Omega_absolute_error_{tag}.png")
-        plt.close(fig)
-
-        # Relative error of each decade
-        fig, ax = plt.subplots()
-        ax.plot(x, median_ratio, color="b", marker="o", label=r"Median of $\|r\|\,/\,\Omega$")
-        ax.plot(x, e_decade, color="r", marker="s", label=r"$e_{decade} = \sqrt{\sum \|r\|^2 / \sum \Omega^2}$")
-        ax.axhline(1.0, ls="--", color="k")
-        ax.set_yscale("log")
-        ax.set_ylabel("Relative error [-]")
-        ax.legend()
-        ax.set_xticks(x, decades)
-        ax.set_xlabel(r"Decade of $\log_{10}\Omega$")
-        fig.tight_layout()
-        fig.savefig(f"{folder}/Omega_relative_error_{tag}.png")
-        plt.close(fig)
-
-
     def train_model(self, i_cluster, model, loss_fn, optimizer, scheduler, X_train, X_val, Y_train, Y_val, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std):
 
         # Increment weights of the loss (None: usual loss), validation normalized as training
@@ -732,6 +533,10 @@ class NN_manager():
 
             W_train = torch.tensor(W_train, dtype=self.dtype, device=self.device)
             W_val = torch.tensor(W_val, dtype=self.dtype, device=self.device)
+
+        # Diagnostics of the balance of the training (training_diagnostics.py): folder, progress variable of the validation points
+        folder = f"{self.directory}/training/cluster_{i_cluster}"
+        progvar_val = self.read_progvar_val(i_cluster)
 
         X_train = torch.tensor(X_train, dtype=self.dtype)
         Y_train = torch.tensor(Y_train, dtype=self.dtype)
@@ -957,17 +762,19 @@ class NN_manager():
                 self._log(f"UNCERTAINTY_WEIGHTS cluster={i_cluster} epoch={epoch} " + ", ".join(
                     f"{spec}={wk:.3e}" for spec, wk in zip(self.species_ANN, w / w.mean())))
 
-            # Errors and loss per decade of Omega at the selected epochs
+            # Diagnostics of the balance of the training at the selected epochs
             if self.output_omegas and epoch in self.omega_diagnostics_epochs:
-                self._log_error_vs_Omega(i_cluster, model, X_val, Y_val, Yscaler_mean, Yscaler_std, W_val, f"epoch{epoch:05d}")
+                increment_diagnostics(folder, self._log, i_cluster, model, X_val, Y_val, Yscaler_mean, Yscaler_std, W_val,
+                                      progvar_val, f"epoch{epoch:05d}")
 
         # Restore best model (based on validation loss) before returning
         if best_state_dict is not None:
             model.load_state_dict(best_state_dict)
 
-        # Postprocessing: error of the best model versus the size of the increments
+        # Postprocessing: diagnostics of the balance of the training for the best model
         if self.output_omegas:
-            self._log_error_vs_Omega(i_cluster, model, X_val, Y_val, Yscaler_mean, Yscaler_std, W_val, f"best_epoch{best_epoch:05d}")
+            increment_diagnostics(folder, self._log, i_cluster, model, X_val, Y_val, Yscaler_mean, Yscaler_std, W_val,
+                                  progvar_val, f"best_epoch{best_epoch:05d}")
 
         # Postprocessing: validation loss of each step of the rollout, with the best model
         if self.rollout:

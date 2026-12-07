@@ -1,5 +1,5 @@
 """
-Test 47: gradients of the loss per bin of points (tools/gradient_shares.py), training diagnostics of NN_manager.
+Test 47: gradients of the loss per bin of points (tools/gradient_shares.py), training diagnostics (training_diagnostics.py).
 
 Check:
 - bin_gradients: the losses of the bins add up to the loss of all the points, their gradients to its gradient (with

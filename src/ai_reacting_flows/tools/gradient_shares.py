@@ -1,6 +1,6 @@
 """
 Gradients of the loss of groups of points (bins of Omega or of progress variable): which groups drive the training,
-and whether they pull the parameters in the same direction (training diagnostics of NN_manager).
+and whether they pull the parameters in the same direction (ann_model_generation/training_diagnostics.py).
 
 The loss of the points is split into bins b, L = sum_b L_b, with
 
