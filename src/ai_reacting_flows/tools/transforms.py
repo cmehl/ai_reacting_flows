@@ -64,7 +64,11 @@ def forward(Y, log_transform, lambda_bct):
 
 
 def inverse(Y_t, log_transform, lambda_bct):
-    """Inverse transform: mass fractions [-] from transformed values (numpy array or torch tensor)."""
+    """Inverse transform: mass fractions [-] from transformed values (numpy array or torch tensor).
+
+    Box-Cox: below Y_t = -1/lambda_bct (Y = 0) the base lambda_bct Y_t + 1 is negative, which gives NaN or a
+    mirrored, wrong Y. With numpy (inference) the base is clipped to 0, so Y = 0 there. With torch (training)
+    it is not: at Y = 0 the gradient of the next Box-Cox transform is infinite (docs/theory.md, rollout training)."""
 
     # Logarithm
     if log_transform == 1:
@@ -72,7 +76,13 @@ def inverse(Y_t, log_transform, lambda_bct):
 
     # Box-Cox
     elif log_transform == 2:
-        return (Y_t * lambda_bct + 1.0) ** (1.0 / lambda_bct)
+        base = Y_t * lambda_bct + 1.0
+
+        # Inference: Y = 0 below -1/lambda_bct
+        if not isinstance(base, torch.Tensor):
+            base = np.maximum(base, 0.0)
+
+        return base ** (1.0 / lambda_bct)
 
     return Y_t
 
