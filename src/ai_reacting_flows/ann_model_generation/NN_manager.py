@@ -598,11 +598,14 @@ class NN_manager():
 
         loss_list = np.empty(n_epochs)
 
-        # Validation / conservation computed every "val_every" epochs (default 10)
+        # Validation / conservation computed every "val_every" epochs (default 10), and at the last epoch so that
+        # the last epochs can be kept as the best model
         val_every = int(self.val_every)
 
         epochs = np.arange(n_epochs)
         epochs_small = epochs[::val_every]
+        if epochs_small[-1] != n_epochs - 1:
+            epochs_small = np.append(epochs_small, n_epochs - 1)
         n_val_points = len(epochs_small)
 
         # Array to store sum of mass fractions: mean, min and max
@@ -696,7 +699,8 @@ class NN_manager():
             # Computing validation loss and mass conservation metric (only every "val_every" epochs as it is expensive).
             # For ReduceLROnPlateau we want to drive the scheduler from the validation loss.
             val_loss = None
-            if epoch % val_every == 0:
+            validation_epoch = epoch in epochs_small
+            if validation_epoch:
 
                 # Uncertainty weighting: validation loss with the current weights (selection of the best model)
                 if self.uncertainty_weighting:
@@ -734,7 +738,7 @@ class NN_manager():
                     # SUM OF MASS FRACTION
                     sum_yk = yk_abs.sum(axis=1)
                     sum_yk = sum_yk.detach().cpu().numpy()
-                    idx = epoch // val_every
+                    idx = int(np.searchsorted(epochs_small, epoch))   # Index of this validation
                     stats_sum_yk[idx,0] = sum_yk.mean() 
                     stats_sum_yk[idx,1] = sum_yk.min()
                     stats_sum_yk[idx,2] = sum_yk.max()
@@ -772,7 +776,7 @@ class NN_manager():
                 f"lr={before_lr:.6e}->{after_lr:.6e} "
                 f"train_loss={loss_list[epoch]:.6e}"
             )
-            if epoch % val_every == 0 and val_loss is not None:
+            if validation_epoch and val_loss is not None:
                 msg += f" val_loss={val_loss.item():.6e}"
                 if val_loss_unweighted is not None:
                     msg += f" val_loss_unweighted={val_loss_unweighted.item():.6e}"
@@ -781,11 +785,11 @@ class NN_manager():
             print(f"Finished epoch {epoch}")
             print(f"    >> lr: {before_lr} -> {after_lr}")
             print(f"    >> Loss (mean over batches): {loss_list[epoch]}")
-            if epoch % val_every == 0 and val_loss is not None:
+            if validation_epoch and val_loss is not None:
                 print(f"    >> Validation loss: {val_loss.item()}")
 
             # Uncertainty weighting: weights of the species, normalized to a mean of 1
-            if self.uncertainty_weighting and epoch % val_every == 0:
+            if self.uncertainty_weighting and validation_epoch:
                 w = torch.exp(-self.log_var.detach()).cpu().numpy()
                 self._log(f"UNCERTAINTY_WEIGHTS cluster={i_cluster} epoch={epoch} " + ", ".join(
                     f"{spec}={wk:.3e}" for spec, wk in zip(self.species_ANN, w / w.mean())))

@@ -5,11 +5,13 @@ Builds a tiny H2 learning database (training_data.h5, N2 removed, log transforms
 in a temporary folder, trains one MLP with NN_manager for a few epochs, then advances one state
 with NNTesting.advance_state_NN. Run for both database types (stoch and flamelets).
 Check: training runs with epochs not a multiple of val_every (val_every omitted -> default),
-and inference runs and keeps N2 unchanged.
+the last epoch is validated (so that it can be kept as the best model), and inference runs
+and keeps N2 unchanged.
 
 Independent of the other tests.
 """
 import os
+import glob
 import shutil
 import h5py
 import numpy as np
@@ -71,7 +73,7 @@ def test_nn_training_and_inference(tmp_path, database_type, prefix):
     os.chdir(tmp_path)
     write_learning_database(tmp_path / f"{prefix}_DTB_TEST", database_type)
 
-    # Training: 11 epochs with val_every omitted (default 10) -> not a multiple of val_every
+    # Training: 12 epochs with val_every omitted (default 10) -> last epoch (11) not a multiple of val_every
     networks_params = {
         "database_path": f"{prefix}_DTB_TEST/dtb",
         "model_name_suffix": "TEST",
@@ -80,12 +82,18 @@ def test_nn_training_and_inference(tmp_path, database_type, prefix):
         "networks_def": ["cluster0"],
         "clusters": {"cluster0": {"nb_units_in_layers_list": [8], "layers_activation_list": ["tanh", "Id"],
                                   "layers_type": ["dense", "dense"]}},
-        "learning": {"batch_size": 16, "epochs_list": [11]},
+        "learning": {"batch_size": 16, "epochs_list": [12]},
     }
     with open("networks_params.yaml", "w") as file:
         yaml.dump(networks_params, file, default_flow_style=False)
 
     NN_manager().train_all_clusters()
+
+    # Validation at the epochs 0 and 10 (val_every) and at the last epoch 11
+    log = "".join(open(name).read() for name in glob.glob("nn_training_*.log"))
+    validated = [int(line.split("epoch=")[1].split()[0]) for line in log.splitlines()
+                 if "EPOCH cluster=" in line and "val_loss=" in line]
+    assert validated == [0, 10, 11]
 
     # Inference on one premixed H2/air state
     testing_parameters = {"models_folder": "MODEL_TEST", "spec_to_plot": ["H2"], "yk_renormalization": 0,
