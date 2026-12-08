@@ -6,6 +6,8 @@ premixed, ...), the summary gives per run the number of cases and failed cases, 
 cases of the simulation error E_sim [-] and, when the series has them, of the final temperature error
 T_final_error_percent [%] and ignition delay error tau_ign_error_percent [%]; then the median, minimum and maximum of
 these values over the runs. The median over the cases is given because the mean is set by a few diverging cases.
+The runs without results for a series (tests not run or killed) are listed in missing_runs, and left out of the
+values over the runs.
 
 Written to <runs_folder>/seed_study_summary.yaml and printed.
 """
@@ -60,7 +62,11 @@ def summarize_seed_study(runs_folder):
             values = [run[key] for run in runs.values() if key in run]
             over_runs[key] = {"median": float(np.median(values)), "min": float(np.min(values)),
                               "max": float(np.max(values))}
-        study[case_type] = {"n_runs": len(runs), "over_runs": over_runs, "runs": runs}
+
+        # Runs without summary of this series
+        missing_runs = [os.path.basename(f) for f in run_folders if os.path.basename(f) not in runs]
+
+        study[case_type] = {"n_runs": len(runs), "missing_runs": missing_runs, "over_runs": over_runs, "runs": runs}
 
     with open(os.path.join(runs_folder, "seed_study_summary.yaml"), "w") as file:
         yaml.dump(study, file, default_flow_style=False, sort_keys=False)
@@ -69,9 +75,11 @@ def summarize_seed_study(runs_folder):
     for case_type, series in study.items():
         keys = list(series["over_runs"].keys())
         print(f"\n{case_type}: {series['n_runs']} runs")
-        print(f"{'run':<12}" + "".join(f"{key:>28}" for key in keys))
+        if len(series["missing_runs"]) > 0:
+            print(f"WARNING: no results for {', '.join(series['missing_runs'])} (tests not run or killed)")
+        print(f"{'run':<12}" + "".join(f"{key:>32}" for key in keys))
         for run_name, run in series["runs"].items():
-            print(f"{run_name:<12}" + "".join(f"{run.get(key, float('nan')):>28.4g}" for key in keys))
-        print(f"{'median':<12}" + "".join(f"{series['over_runs'][key]['median']:>28.4g}" for key in keys))
+            print(f"{run_name:<12}" + "".join(f"{run.get(key, float('nan')):>32.4g}" for key in keys))
+        print(f"{'median':<12}" + "".join(f"{series['over_runs'][key]['median']:>32.4g}" for key in keys))
 
     return study

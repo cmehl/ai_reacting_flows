@@ -226,13 +226,14 @@ A case that fails (e.g. the ANN diverges and Cantera cannot set its state) is sk
 
 ### Seed studies
 
-The result of a training depends on its random numbers (initial weights, order of the batches): two trainings with the same inputs can differ by a factor of 5 on the mean `E_sim` of the 0D tests of `H2_0D_1D_BENCH`, so training settings are compared over several seeds, not on single runs. `learning.seed` fixes the random numbers of each cluster. `scripts/H2_0D_1D_BENCH/ann_training_multi_gpu.sh` (orion, one node with 4 GPUs) trains the case with the seeds of its list `SEEDS`, at the same time, in `RUNS/seed_<s>/`, tests each run with `nn_testing.yaml` (serial, after its training), and writes the summary of the tests over the seeds (`seed_study.py`, also `python seed_study_summary.py` from the case folder):
+The result of a training depends on its random numbers (initial weights, order of the batches): two trainings with the same inputs can differ by a factor of 5 on the mean `E_sim` of the 0D tests of `H2_0D_1D_BENCH`, so training settings are compared over several seeds, not on single runs. `learning.seed` fixes the random numbers of each cluster. `scripts/H2_0D_1D_BENCH/ann_training_multi_gpu.sh` (orion, one node with 4 GPUs, 32 tasks and 64 GB) trains the case with the seeds of its list `SEEDS`, at the same time, in `RUNS/seed_<s>/`, tests each run with `nn_testing.yaml` after its training (`mpirun` on `NB_TEST_RANKS` ranks, 8 by default), and writes the summary of the tests over the seeds (`seed_study.py`, also `python seed_study_summary.py [runs folder]` from the case folder). `sbatch seed_study_testing.sh [runs folder]` runs the tests and the summary again on the trained runs, without training (e.g. after tests killed by lack of memory). Runs without results for a series are listed in `missing_runs` and left out of the values over the runs:
 
 ```
 RUNS/
 ├── seed_<s>/                             copies of the inputs (learning.seed = s, models_folder of the run), MODELS/, TESTING_<model>/, training.out, testing.out
 └── seed_study_summary.yaml               per series of tests and per run: n_cases, n_failed, median and max over the cases of E_sim,
-                                          T_final_error_percent and tau_ign_error_percent (when the series has them); median, min, max over the runs
+                                          T_final_error_percent and tau_ign_error_percent (when the series has them); median, min, max over the runs;
+                                          missing_runs: runs without results for the series
 ```
 
 `speedup_benchmark.csv` gives, for each batch size, the ANN time [s], the ANN and CVODE times per state [s] and the speed-up ([theory: speed-up benchmark](docs/theory.md#speed-up-benchmark)).

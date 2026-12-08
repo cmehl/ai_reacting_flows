@@ -5,7 +5,7 @@ Check:
 - two trainings with the same seed give the same networks, another seed gives other networks; the seed is logged;
 - summary of the runs seed_<s>/TESTING_*/summary_<case type>.yaml: numbers of cases and failed cases, median and
   maximum of the errors over the cases of each run, median, minimum and maximum over the runs; cases without value
-  are skipped; runs sorted by seed.
+  are skipped; runs sorted by seed; runs without summary of a series listed in missing_runs.
 
 Independent of the other tests.
 """
@@ -72,10 +72,14 @@ def test_seed_study_summary(tmp_path):
     write_summary(tmp_path / "seed_10", 2, [{"E_sim": 1.0, "tau_ign_error_percent": 4.0},
                                            {"E_sim": 3.0, "tau_ign_error_percent": None}])
 
+    # Run of seed 5 without results (tests killed)
+    os.makedirs(tmp_path / "seed_5")
+
     study = summarize_seed_study(str(tmp_path))
     series = study["0D_ignition"]
 
     assert series["n_runs"] == 2 and list(series["runs"]) == ["seed_2", "seed_10"]
+    assert series["missing_runs"] == ["seed_5"]
 
     run = series["runs"]["seed_2"]
     assert run["n_cases"] == 3 and run["n_failed"] == 0
