@@ -119,6 +119,7 @@ class NN_manager():
         self.loss_weighting_per_species = learning_data.get("loss_weighting_per_species", False)  # One weight per point and per species
         self.loss_weighting = self.loss_weighting_p > 0.0 or self.loss_weighting_q > 0.0
         self.uncertainty_weighting = learning_data.get("uncertainty_weighting", False)     # Learnable weights of the species (Kendall et al. 2018), work in progress, for tests only
+        self.seed = learning_data.get("seed", None)                                        # Seed of the random numbers of each cluster (None: not seeded)
 
         # Uncertainty weighting: MSE loss, not with the increment weights
         if self.uncertainty_weighting:
@@ -829,6 +830,11 @@ class NN_manager():
     def train_all_clusters(self):
 
         for i_cluster in range(self.nb_clusters):
+
+            # Same random numbers (initial weights, batches) at each training of this cluster with the same seed
+            if self.seed is not None:
+                torch.manual_seed(self.seed)
+                self._log(f"SEED cluster={i_cluster} seed={self.seed}")
 
             # Reading training and validation data
             X_train, X_val, Y_train, Y_val = self.read_training_data(i_cluster)
