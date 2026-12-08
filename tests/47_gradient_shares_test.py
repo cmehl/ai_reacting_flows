@@ -2,8 +2,8 @@
 Test 47: gradients of the loss per bin of points (tools/gradient_shares.py), training diagnostics (training_diagnostics.py).
 
 Check:
-- bin_gradients: the losses of the bins add up to the loss of all the points, their gradients to its gradient (with
-  and without loss weights); cosines between bins in [-1, 1], 1 on the diagonal; the .grad of the parameters are
+- bin_gradients: the losses of the bins add up to the loss of all the points, their gradients to its gradient (MSE
+  with and without loss weights, L1); cosines between bins in [-1, 1], 1 on the diagonal; the .grad of the parameters are
   not changed.
 - NN_manager with omega_diagnostics_epochs: plots shares/gradient_share_Omega and shares/gradient_cosines_Omega at the selected
   epoch and for the best model, log lines GRADIENT_VS_OMEGA (the H2 learning database of the tests has no progress
@@ -32,12 +32,17 @@ def test_bin_gradients():
     labels = np.repeat([0, 3, 7], [10, 15, 25])
     params = list(model.parameters())
 
-    for W in [None, torch.rand(50, 2, dtype=torch.float64)]:
-        bins, n_points, losses, norms, cos_total, cos_bins = bin_gradients(model, X, Y, W, labels)
+    # MSE without and with weights, L1
+    W = torch.rand(50, 2, dtype=torch.float64)
+    cases = [lambda idx: torch.mean((model(X[idx]) - Y[idx])**2, dim=1),
+             lambda idx: torch.mean(W[idx] * (model(X[idx]) - Y[idx])**2, dim=1),
+             lambda idx: torch.mean(torch.abs(model(X[idx]) - Y[idx]), dim=1)]
+
+    for point_losses in cases:
+        bins, n_points, losses, norms, cos_total, cos_bins = bin_gradients(model, point_losses, labels)
 
         # Loss and gradient of all the points
-        r = model(X) - Y
-        loss = torch.mean(r**2) if W is None else torch.mean(W * r**2)
+        loss = torch.mean(point_losses(np.arange(50)))
         g = torch.cat([gi.reshape(-1) for gi in torch.autograd.grad(loss, params)])
 
         assert list(bins) == [0, 3, 7] and list(n_points) == [10, 15, 25]

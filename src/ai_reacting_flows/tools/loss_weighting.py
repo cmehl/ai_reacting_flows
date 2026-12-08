@@ -106,32 +106,32 @@ def Omega_decades(Omega):
     return np.floor(np.log10(np.maximum(Omega, OMEGA_FLOOR))).astype(int)
 
 
-def error_per_decade(Omega, err, w=None):
+def error_per_decade(Omega, err, loss=None):
     """Errors per decade of Omega, list of (decade, number of points, median of err, median of err / Omega, share of the
-    weighted loss, relative error of the decade e_decade).
+    training loss, relative error of the decade e_decade).
 
     Omega [-] (n_points): norm of the scaled increments (increment_norm), err [-] (n_points): norm of the error of the
-    scaled network outputs, in the same units, w [-] (n_points): loss weights (None: weights 1). The error levels off at
-    small Omega: this plateau is the error the network can reach, which gives the order of magnitude of
-    loss_weighting_eps. Share of the loss: sum of w err^2 of the decade over all points. Relative error of the decade:
-    e_decade = sqrt(sum err^2 / sum Omega^2), so that the unweighted loss of the decade is e_decade^2 sum Omega^2 (mean
+    scaled network outputs, in the same units, loss [-] (n_points): training loss of each point (None: err^2, the
+    unweighted MSE). The error levels off at small Omega: this plateau is the error the network can reach, which gives
+    the order of magnitude of loss_weighting_eps. Share of the loss: sum of the loss of the decade over all points.
+    Relative error of the decade: e_decade = sqrt(sum err^2 / sum Omega^2), so that the unweighted loss of the decade is e_decade^2 sum Omega^2 (mean
     of the relative errors err / Omega weighted by Omega^2: points with Omega close to 0 count little).
     """
 
-    if w is None:
-        w = np.ones_like(err)
+    if loss is None:
+        loss = err**2
 
     Omega_floored = np.maximum(Omega, OMEGA_FLOOR)
     decades = Omega_decades(Omega)
 
-    total_loss = np.sum(w * err**2)
+    total_loss = np.sum(loss)
 
     rows = []
     for decade in np.unique(decades):
         in_decade = decades == decade
         rows.append((int(decade), int(in_decade.sum()), float(np.median(err[in_decade])),
                      float(np.median(err[in_decade] / Omega_floored[in_decade])),
-                     float(np.sum(w[in_decade] * err[in_decade]**2) / total_loss),
+                     float(np.sum(loss[in_decade]) / total_loss),
                      float(np.sqrt(np.sum(err[in_decade]**2) / np.sum(Omega_floored[in_decade]**2)))))
 
     return rows

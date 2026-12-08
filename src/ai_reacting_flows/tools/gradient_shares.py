@@ -2,15 +2,17 @@
 Gradients of the loss of groups of points (bins of Omega or of progress variable): which groups drive the training,
 and whether they pull the parameters in the same direction (ann_model_generation/training_diagnostics.py).
 
-The loss of the points is split into bins b, L = sum_b L_b, with
+The loss of the n points is the mean of the losses l_i of the points (for the MSE, l_i = 1/N sum_k w_ik r_ik^2, with N
+outputs, r the error of the scaled outputs, w the loss weights; also L1, Huber and the element projection, as in
+training). It is split into bins b, L = sum_b L_b, with
 
-    L_b = 1 / (n N) sum_{i in b} sum_k w_ik r_ik^2
+    L_b = 1 / n sum_{i in b} l_i
 
-(n points, N outputs, r the error of the scaled outputs, w the loss weights, 1 for the usual loss), so that the
-gradient with respect to the parameters theta of the network is g = sum_b g_b, g_b = dL_b / dtheta. For each bin:
+so that the gradient with respect to the parameters theta of the network is g = sum_b g_b, g_b = dL_b / dtheta.
+For each bin:
 
-    - norm ||g_b||: how strongly the bin pulls the parameters (it goes as w |r|, the loss as w r^2: the share of
-      the loss overstates the bins of large errors);
+    - norm ||g_b||: how strongly the bin pulls the parameters (for the MSE it goes as w |r|, the loss as w r^2: the
+      share of the loss overstates the bins of large errors);
     - cosine of g_b with g: > 0 if the bin pulls along the update, < 0 against it;
     - cosines between bins: < 0 if two bins compete for the same parameters (e.g. burnt gases and reaction zone).
 
@@ -23,9 +25,13 @@ import numpy as np
 import torch
 
 
-def bin_gradients(model, X, Y, W, labels):
-    """Gradients of the loss of each bin of points, from scaled inputs X (n, n_in) and outputs Y (n, N) (tensors on the
-    device of the model), loss weights W (n, 1), (n, N) or (1, N) (None: weights 1) and the bin of each point labels (n,).
+def bin_gradients(model, point_losses, labels):
+    """Gradients of the loss of each bin of points.
+
+    model: network (its parameters with requires_grad are differentiated)
+    point_losses: function of the indices idx of points returning their losses l_i (tensor (n_idx), with the graph of
+    the parameters), the loss of all points being their mean
+    labels: bin of each point (n)
 
     Returns the bins present (sorted), and for each: number of points, loss L_b [-], norm of its gradient ||g_b||,
     cosine of g_b with the total gradient g, and the matrix of the cosines between bins (n_bins, n_bins).
@@ -33,7 +39,7 @@ def bin_gradients(model, X, Y, W, labels):
     """
 
     params = [p for p in model.parameters() if p.requires_grad]
-    n, N = Y.shape
+    n = len(labels)
     bins = np.unique(labels)
 
     was_training = model.training
@@ -41,20 +47,10 @@ def bin_gradients(model, X, Y, W, labels):
 
     n_points, losses, grads = [], [], []
     for b in bins:
-        idx = torch.as_tensor(np.flatnonzero(labels == b), device=X.device)
-        r = model(X[idx]) - Y[idx]
+        idx = np.flatnonzero(labels == b)
 
-        # Weighted loss of the bin, normalized as the loss of all the points
-        if W is None:
-            loss = torch.sum(r**2) / (n * N)
-
-        # Weights of the species only, same for all points (uncertainty weighting: W of shape (1, N))
-        elif W.shape[0] == 1:
-            loss = torch.sum(W * r**2) / (n * N)
-
-        # Weights per point
-        else:
-            loss = torch.sum(W[idx] * r**2) / (n * N)
+        # Loss of the bin, normalized as the loss of all the points
+        loss = torch.sum(point_losses(idx)) / n
 
         g = torch.autograd.grad(loss, params)
         grads.append(torch.cat([gi.reshape(-1) for gi in g]).detach())

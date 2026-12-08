@@ -28,12 +28,14 @@ from ai_reacting_flows.tools.gradient_shares import bin_gradients
 N_PROGVAR_BINS = 20
 
 
-def increment_diagnostics(folder, log, i_cluster, model, X_val, Y_val, Yscaler_mean, Yscaler_std, W_val, progvar, tag):
+def increment_diagnostics(folder, log, i_cluster, model, point_losses, X_val, Y_val, Yscaler_mean, Yscaler_std, progvar, tag):
     """All the diagnostics of one model, for outputs that are increments.
 
     folder: training/cluster_<i> of the model, log: function writing a line in the training log
+    point_losses: function of the indices of validation points returning their training losses (one step: type of
+    loss, element projection and loss weights as in training; NN_manager._point_losses), whose mean is the loss
     X_val, Y_val: scaled inputs and outputs of the validation points (tensors), Yscaler_mean, Yscaler_std: scalers of
-    the outputs (tensors), W_val: loss weights (n, 1) or (n, n_species), None for the usual loss
+    the outputs (tensors)
     progvar: progress variable [-] of the validation points (n), None if not stored in training_data.h5
     tag: epoch of the model, in the log lines and the names of the plots (e.g. epoch00100, or best_epoch00480)
     """
@@ -44,34 +46,29 @@ def increment_diagnostics(folder, log, i_cluster, model, X_val, Y_val, Yscaler_m
     model.eval()
     with torch.no_grad():
         r = model(X_val) - Y_val
+        loss = point_losses(np.arange(len(X_val))).cpu().numpy()     # Training loss of each point
     model.train()
     err = torch.linalg.norm(r, dim=1).cpu().numpy()
 
     std = Yscaler_std.cpu().numpy()
     omega = transforms.unscale(Y_val.cpu().numpy(), Yscaler_mean.cpu().numpy(), std)
 
-    # Weight of each point in the shares of the loss: w err^2 = sum_k w_k r_k^2 (one weight per species or per point)
-    w = None
-    if W_val is not None:
-        w = torch.sum(W_val * r**2, dim=1).cpu().numpy() / np.maximum(err**2, np.finfo(float).tiny)
-
     # Errors per decade of Omega
     Omega = increment_norm(omega, std)
-    rows = error_per_decade(Omega, err, w)
+    rows = error_per_decade(Omega, err, loss)
     log_error_per_decade(log, i_cluster, err, rows, tag)
     plot_error_vs_Omega(folder, rows, tag)
 
     # Gradients of the loss per decade of Omega
     decades = Omega_decades(Omega)
-    gradient_shares(folder, log, i_cluster, model, X_val, Y_val, W_val, decades,
+    gradient_shares(folder, log, i_cluster, model, point_losses, decades,
                     {d: str(d) for d in np.unique(decades)}, "Omega", tag)
 
     # Shares of points, of the loss and of its gradient per bin of progress variable
     if progvar is not None:
         bins_c, edges = progvar_bins(progvar)
-        loss = err**2 if w is None else w * err**2
         plot_loss_share_vs_progvar(folder, bins_c, edges, loss, tag)
-        gradient_shares(folder, log, i_cluster, model, X_val, Y_val, W_val, bins_c,
+        gradient_shares(folder, log, i_cluster, model, point_losses, bins_c,
                         {j: f"{0.5 * (edges[j] + edges[j + 1]):.3g}" for j in range(N_PROGVAR_BINS)}, "progvar", tag)
 
 
@@ -122,7 +119,7 @@ def plot_error_vs_Omega(folder, rows, tag):
     fig.savefig(f"{folder}/Omega_points_{tag}.png")
     plt.close(fig)
 
-    # Shares of points and of the loss (as trained: weighted if loss weights are used)
+    # Shares of points and of the training loss
     fig, ax = plt.subplots()
     ax.bar(x - 0.2, n_points / n_points.sum(), 0.4, color="grey", label="Points")
     ax.bar(x + 0.2, loss_share, 0.4, color="r", label="Loss")
@@ -162,9 +159,8 @@ def plot_error_vs_Omega(folder, rows, tag):
 
 
 def plot_loss_share_vs_progvar(folder, bins_c, edges, loss, tag):
-    """Shares of the validation points and of their loss (as trained: weighted if loss weights are used) per bin of
-    progress variable (progvar_bins), in shares/loss_share_progvar_<tag>.png. loss: loss of each point (n), sum over
-    its species of w r^2."""
+    """Shares of the validation points and of their loss per bin of progress variable (progvar_bins), in
+    shares/loss_share_progvar_<tag>.png. loss: training loss of each point (n)."""
 
     points_share = np.bincount(bins_c, minlength=N_PROGVAR_BINS)
     loss_share = np.bincount(bins_c, weights=loss, minlength=N_PROGVAR_BINS)
@@ -183,14 +179,14 @@ def plot_loss_share_vs_progvar(folder, bins_c, edges, loss, tag):
     plt.close(fig)
 
 
-def gradient_shares(folder, log, i_cluster, model, X_val, Y_val, W_val, labels, bin_names, variable, tag):
+def gradient_shares(folder, log, i_cluster, model, point_losses, labels, bin_names, variable, tag):
     """Log and plot the gradients of the loss of the validation points per bin (tools/gradient_shares.py), in
     shares/: shares of the points, of the loss and of the norms of the gradients, cosine of the gradient of each bin
     with the total gradient (gradient_share_<variable>_<tag>.png), cosines between bins
     (gradient_cosines_<variable>_<tag>.png). labels (n): bin of each point, bin_names: name of each bin,
     variable: Omega or progvar (log lines GRADIENT_VS_OMEGA, GRADIENT_VS_PROGVAR)."""
 
-    bins, n_points, losses, norms, cos_total, cos_bins = bin_gradients(model, X_val, Y_val, W_val, labels)
+    bins, n_points, losses, norms, cos_total, cos_bins = bin_gradients(model, point_losses, labels)
     names = [bin_names[b] for b in bins]
     points_share = n_points / n_points.sum()
     loss_share = losses / losses.sum()

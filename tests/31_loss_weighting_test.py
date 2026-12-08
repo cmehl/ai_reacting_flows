@@ -194,9 +194,9 @@ def test_error_per_decade():
     assert np.isclose(rows[2][3], 0.2)
     assert np.isclose(rows[1][5], np.sqrt(np.sum(err[:2]**2) / np.sum(Omega[:2]**2)))
 
-    # Shares of the loss (w err^2)
+    # Shares of the loss (loss of each point, here w err^2)
     w = np.array([1.0, 2.0, 4.0, 8.0])
-    rows = error_per_decade(Omega, err, w)
+    rows = error_per_decade(Omega, err, w * err**2)
     assert np.isclose(sum(row[4] for row in rows), 1.0)
     assert np.isclose(rows[2][4], 4.0 * err[2]**2 / np.sum(w * err**2))
 

@@ -401,6 +401,27 @@ class NN_manager():
             return self._loss(loss_fn, y_pred, y_target, weights)
 
 
+    def _point_losses(self, model, loss_fn, X, Y, idx, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std, weights=None):
+        """Loss of each point idx of the scaled inputs X and outputs Y (tensor (n_idx), with the graph of the parameters):
+        loss of one step of training (_one_step_loss: type of loss, element projection with raw_state_loss_weight, loss
+        weights) of each point, mean over its outputs, so that the training loss of the n points is the sum of
+        these over the points, divided by n. weights: (n, 1), (n, n_species) or (1, n_species), None for the usual loss.
+        Used by the diagnostics of the balance of the training (training_diagnostics.py)."""
+
+        idx = torch.as_tensor(idx, device=X.device)
+        loss_fn_points = copy.copy(loss_fn)
+        loss_fn_points.reduction = "none"
+
+        # Weights per point (the weights of the species of uncertainty weighting, (1, n_species), are the same for all)
+        if weights is not None and weights.shape[0] > 1:
+            weights = weights[idx]
+
+        losses = self._one_step_loss(loss_fn_points, X[idx], model(X[idx]), Y[idx], Xscaler_mean, Xscaler_std,
+                                     Yscaler_mean, Yscaler_std, self.raw_state_loss_weight, weights)
+
+        return losses.mean(dim=1)
+
+
     def _loss_weights(self, Y, Yscaler_mean, Yscaler_std, ref=None):
         """Increment weights of the points of scaled outputs Y (numpy array): (n, 1), or (n, n_species) with
         loss_weighting_per_species. Also returns the reference of the training points (bins and normalization; one
@@ -565,6 +586,12 @@ class NN_manager():
         #
         Yscaler_mean = Yscaler_mean.to(self.device)
         Yscaler_std = Yscaler_std.to(self.device)
+
+        # Training loss of each validation point (one step), for the diagnostics (W_val read at each call: it changes
+        # during training with uncertainty weighting)
+        def point_losses(idx):
+            return self._point_losses(model, loss_fn, X_val, Y_val, idx, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std,
+                                      W_val)
 
         n_epochs = self.epochs_list[i_cluster]
 
@@ -764,7 +791,7 @@ class NN_manager():
 
             # Diagnostics of the balance of the training at the selected epochs
             if self.output_omegas and epoch in self.omega_diagnostics_epochs:
-                increment_diagnostics(folder, self._log, i_cluster, model, X_val, Y_val, Yscaler_mean, Yscaler_std, W_val,
+                increment_diagnostics(folder, self._log, i_cluster, model, point_losses, X_val, Y_val, Yscaler_mean, Yscaler_std,
                                       progvar_val, f"epoch{epoch:05d}")
 
         # Restore best model (based on validation loss) before returning
@@ -773,7 +800,7 @@ class NN_manager():
 
         # Postprocessing: diagnostics of the balance of the training for the best model
         if self.output_omegas:
-            increment_diagnostics(folder, self._log, i_cluster, model, X_val, Y_val, Yscaler_mean, Yscaler_std, W_val,
+            increment_diagnostics(folder, self._log, i_cluster, model, point_losses, X_val, Y_val, Yscaler_mean, Yscaler_std,
                                   progvar_val, f"best_epoch{best_epoch:05d}")
 
         # Postprocessing: validation loss of each step of the rollout, with the best model
