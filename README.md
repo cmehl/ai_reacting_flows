@@ -94,7 +94,7 @@ The `EMST_POPE` mixing model (Subramaniam & Pope, with an age property of the pa
 
 ## 2. Learning database
 
-The class `LearningDatabase` builds the training data: temperature threshold, undersampling based on the heat release rate, transformation (log or Box-Cox), output as $Y_k(t+dt)-Y_k(t)$ if `output_omegas: true`, clustering (k-means or progress variable), train/validation split and standardization. The transforms and the network and k-means features are defined once in `tools/transforms.py`, shared by processing, training and inference.
+The class `LearningDatabase` builds the training data: temperature threshold, undersampling based on the heat release rate, transformation (log or Box-Cox), output as $Y_k(t+dt)-Y_k(t)$ if `output_omegas: true`, clustering (k-means or progress variable), train/validation split (by state: with multiple dt, the rows of one state, one per dt, are in the same set; `train_val_split.py`) and standardization. The transforms and the network and k-means features are defined once in `tools/transforms.py`, shared by processing, training and inference.
 
 The script `dtb_processing.py` creates a `LearningDatabase` (which reads `dtb_processing.yaml` and the h5 database; `LearningDatabase(params_file)` reads another inputs file, copied as `dtb_processing.yaml` in the learning database) and calls its methods. Typical order:
 
@@ -343,7 +343,7 @@ Cases are sampled in the given bounds with Latin hypercube sampling.
 | `data_clustering.clustering_method` | `kmeans` or `progvar` (bounds given to `clusterize_dataset`) |
 | `data_clustering.clusterize_on` | Multi-dt only: k-means on `phys` (T, $Y_k$), `dt`, or `all` |
 | `data_clustering.nb_clusters` | Number of clusters |
-| `train_set_size` | Fraction of data used for training (rest is validation) |
+| `train_set_size` | Fraction of the states used for training (rest is validation); with `dt_var`, all time steps of a state are in the same set |
 
 ## `networks_params.yaml` (training)
 
