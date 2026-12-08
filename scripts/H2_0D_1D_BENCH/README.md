@@ -29,4 +29,7 @@ mpirun -n X python ann_model_testing.py
 On orion, the training can be submitted with `sbatch ann_training_gpu.sh` (one GPU) or `ann_training_cpu.sh`.
 `sbatch ann_training_multi_gpu.sh` runs a seed study: the training of `networks_params.yaml` with each seed of its
 list `SEEDS`, one run per GPU in `RUNS/seed_<s>/`, each tested with `nn_testing.yaml`, and the summary of the tests
-over the seeds in `RUNS/seed_study_summary.yaml` (`python seed_study_summary.py` to write it again).
+over the seeds in `RUNS/seed_study_summary.yaml` (`python seed_study_summary.py [runs folder]` to write it again).
+The tests of each run use `NB_TEST_RANKS` MPI ranks (8): load the MPI modules before `sbatch`.
+`sbatch seed_study_testing.sh [runs folder]` runs the tests and the summary again on trained runs (e.g. tests killed
+by lack of memory), without training.
