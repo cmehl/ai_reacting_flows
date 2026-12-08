@@ -4,7 +4,7 @@ Test 39: settings read from the YAML inputs instead of being hardcoded.
 Check:
 - flamelets database (dtb_params_flmts.yaml): the fuel inlet of the diffusion flames is at oned_diff_params.T_fuel
   (lowest temperature of the flame, the air inlet being hotter), and the scatter plot of the database shows
-  scatter_plot_variables;
+  scatter_plot_variables; inputs from a file with another name (params_file), copied as dtb_params_flmts.yaml;
 - training (networks_params.yaml): ReduceLROnPlateau is built with learning.plateau_factor and plateau_patience;
   optimizer adamw is built with learning.weight_decay.
 
@@ -47,10 +47,11 @@ data_gen_parameters = {
 
 def test_flamelets_diffusion_settings(tmp_path):
     os.chdir(tmp_path)
-    with open("dtb_params_flmts.yaml", "w") as file:
+    with open("dtb_params_flmts_other.yaml", "w") as file:
         yaml.dump(data_gen_parameters, file, default_flow_style=False)
 
-    generate_flmts_database(dc.DummyComm())
+    # Inputs from a file with another name than dtb_params_flmts.yaml
+    generate_flmts_database(dc.DummyComm(), params_file="dtb_params_flmts_other.yaml")
 
     folder = tmp_path / "FLAMELETS_DTB_DIFF_TEST"
     with h5py.File(folder / "solutions.h5", "r") as f:
@@ -58,6 +59,10 @@ def test_flamelets_diffusion_settings(tmp_path):
     assert abs(T.min() - T_fuel) < 1.0e-6
 
     assert os.path.isfile(folder / "scatter_plot_Temperature_OH.png")
+
+    # Copy of the inputs under the usual name, read by the processing of older databases
+    with open(folder / "dtb_params_flmts.yaml") as file:
+        assert yaml.safe_load(file) == data_gen_parameters
 
 
 def test_plateau_scheduler_settings(tmp_path, monkeypatch):

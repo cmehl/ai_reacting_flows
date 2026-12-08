@@ -9,13 +9,16 @@ from ai_reacting_flows.flmts_reactors_data_gen.database_flmts import DatabaseFla
 from ai_reacting_flows.tools.utilities import PRINT
 
 
-def generate_flmts_database(comm : 'MPI.Comm'):
+def generate_flmts_database(comm : 'MPI.Comm', params_file="dtb_params_flmts.yaml"):
+    """Database of canonical flames from the inputs params_file of the current folder (default dtb_params_flmts.yaml,
+    another name to keep several databases of one case, e.g. with and without augmentation). The inputs are copied to
+    FLAMELETS_DTB_<results_folder_suffix>/dtb_params_flmts.yaml."""
 
     # Initial computation time
     t_ini = perf_counter()
 
     run_folder = os.getcwd()
-    with open(os.path.join(run_folder, "dtb_params_flmts.yaml"), "r") as file:
+    with open(os.path.join(run_folder, params_file), "r") as file:
         data_gen_parameters = yaml.safe_load(file)
 
     rank = comm.Get_rank()
@@ -112,7 +115,7 @@ def generate_flmts_database(comm : 'MPI.Comm'):
 
     if rank==0:
 
-        shutil.copy(os.path.join(run_folder, "dtb_params_flmts.yaml"), f"{run_folder:s}/FLAMELETS_DTB_{data_gen_parameters['results_folder_suffix']}/dtb_params_flmts.yaml")
+        shutil.copy(os.path.join(run_folder, params_file), f"{run_folder:s}/FLAMELETS_DTB_{data_gen_parameters['results_folder_suffix']}/dtb_params_flmts.yaml")
 
          # End computation time
         t_end = perf_counter()

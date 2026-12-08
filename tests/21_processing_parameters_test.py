@@ -7,6 +7,7 @@ Check:
 - process_database writes the processing parameters in training_data.h5, read back with the
   right values and types by read_processing_parameters (used by training and testing).
 - for an older database without these parameters, the same values are read from the YAML files.
+- inputs from a file with another name (params_file), copied as dtb_processing.yaml in the database.
 
 Independent of the other tests.
 """
@@ -81,3 +82,21 @@ def test_processing_parameters(tmp_path):
             del f.attrs[key]
 
     assert read_processing_parameters(dataset_path, tmp_path) == expected
+
+
+def test_processing_parameters_file_name(tmp_path):
+    os.chdir(tmp_path)
+
+    # Inputs in a file with another name than dtb_processing.yaml
+    with open("dtb_processing_other.yaml", "w") as file:
+        yaml.dump(dtb_processing_parameters, file, default_flow_style=False)
+
+    write_synthetic_database(tmp_path / "STOCH_DTB_TEST")
+    LearningDatabase(params_file="dtb_processing_other.yaml").process_database()
+
+    dataset_path = tmp_path / "STOCH_DTB_TEST" / "dtb"
+    assert read_processing_parameters(dataset_path, tmp_path) == expected
+
+    # Copy of the inputs under the usual name
+    with open(dataset_path / "dtb_processing.yaml") as file:
+        assert yaml.safe_load(file) == dtb_processing_parameters

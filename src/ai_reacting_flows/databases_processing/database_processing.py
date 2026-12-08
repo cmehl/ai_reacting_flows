@@ -49,13 +49,16 @@ class LearningDatabase(object):
     The class reads raw HDF5 databases, optionally applies temperature
     thresholds, clustering and resampling, and finally produces
     train/validation datasets along with scalers and diagnostic plots.
+
+    params_file: inputs in the current folder (default dtb_processing.yaml, another name to keep the inputs of several
+    databases of one case), copied to <database folder>/<database_name>/dtb_processing.yaml.
     """
 
-    def __init__(self):
+    def __init__(self, params_file="dtb_processing.yaml"):
 
         # Input parameters
         self.run_folder = os.getcwd()
-        with open(os.path.join(self.run_folder, "dtb_processing.yaml"), "r") as file:
+        with open(os.path.join(self.run_folder, params_file), "r") as file:
             dtb_processing_parameters = yaml.safe_load(file)
 
         database_params = dtb_processing_parameters["database_params"]
@@ -134,7 +137,7 @@ class LearningDatabase(object):
 
         # Saving detailed mechanism in database folder
         shutil.copy(self.detailed_mechanism, self.dtb_folder + "/" + self.database_name + "/mech_detailed.yaml")
-        shutil.copy(os.path.join(self.run_folder, "dtb_processing.yaml"), self.dtb_folder + "/" + self.database_name + "/dtb_processing.yaml")
+        shutil.copy(os.path.join(self.run_folder, params_file), self.dtb_folder + "/" + self.database_name + "/dtb_processing.yaml")
 
         # self.is_reduced = False
         self.is_resampled = False
