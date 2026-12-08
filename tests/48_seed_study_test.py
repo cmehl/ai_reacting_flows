@@ -4,7 +4,7 @@ Test 48: seed of the training (learning.seed) and summary of a seed study (seed_
 Check:
 - two trainings with the same seed give the same networks, another seed gives other networks; the seed is logged;
 - summary of the runs seed_<s>/TESTING_*/summary_<case type>.yaml: numbers of cases and failed cases, median and
-  maximum of the errors over the cases of each run, median, minimum and maximum over the runs; cases without value
+  mean and maximum of the errors over the cases of each run, median, mean, std, minimum and maximum over the runs; cases without value
   are skipped; runs sorted by seed; runs without summary of a series listed in missing_runs.
 
 Independent of the other tests.
@@ -84,6 +84,7 @@ def test_seed_study_summary(tmp_path):
     run = series["runs"]["seed_2"]
     assert run["n_cases"] == 3 and run["n_failed"] == 0
     assert np.isclose(run["E_sim_median"], 0.2) and np.isclose(run["E_sim_max"], 0.3)
+    assert np.isclose(run["E_sim_mean"], 0.2)
 
     run = series["runs"]["seed_10"]
     assert np.isclose(run["E_sim_median"], 2.0) and np.isclose(run["tau_ign_error_percent_median"], 4.0)
@@ -93,6 +94,9 @@ def test_seed_study_summary(tmp_path):
     assert np.isclose(over_runs["E_sim_median"]["median"], 1.1)
     assert np.isclose(over_runs["E_sim_median"]["min"], 0.2) and np.isclose(over_runs["E_sim_median"]["max"], 2.0)
     assert over_runs["n_failed"]["max"] == 2
+
+    # Mean over the cases of each run (0.2 and 2.0), then mean and population std over the runs
+    assert np.isclose(over_runs["E_sim_mean"]["mean"], 1.1) and np.isclose(over_runs["E_sim_mean"]["std"], 0.9)
 
     with open(tmp_path / "seed_study_summary.yaml") as file:
         assert yaml.safe_load(file) == study

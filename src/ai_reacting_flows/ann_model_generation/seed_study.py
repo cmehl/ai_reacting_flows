@@ -2,10 +2,11 @@
 
 The runs are the folders <runs_folder>/seed_<s>/ (written by scripts/H2_0D_1D_BENCH/ann_training_multi_gpu.sh), each
 with its test results TESTING_<model>/summary_<case type>.yaml. For each series of test cases (0D ignition, 1D
-premixed, ...), the summary gives per run the number of cases and failed cases, and the median and maximum over the
-cases of the simulation error E_sim [-] and, when the series has them, of the final temperature error
-T_final_error_percent [%] and ignition delay error tau_ign_error_percent [%]; then the median, minimum and maximum of
-these values over the runs. The median over the cases is given because the mean is set by a few diverging cases.
+premixed, ...), the summary gives per run the number of cases and failed cases, and the median, mean and maximum over
+the cases of the simulation error E_sim [-] and, when the series has them, of the final temperature error
+T_final_error_percent [%] and ignition delay error tau_ign_error_percent [%]; then the median, mean, standard deviation
+(population, as the test summaries), minimum and maximum of these values over the runs. The median over the cases is
+given because the mean is set by a few diverging cases.
 The runs without results for a series (tests not run or killed) are listed in missing_runs, and left out of the
 values over the runs.
 
@@ -22,7 +23,7 @@ ERRORS = ["E_sim", "T_final_error_percent", "tau_ign_error_percent"]
 
 
 def run_summary(summary):
-    """Numbers of cases and failed cases, median and maximum of ERRORS over the cases of one series of one run."""
+    """Numbers of cases and failed cases, median, mean and maximum of ERRORS over the cases of one series of one run."""
     result = {"n_cases": summary["n_cases"], "n_failed": summary["n_failed"]}
 
     for error in ERRORS:
@@ -33,6 +34,7 @@ def run_summary(summary):
 
         if len(values) > 0:
             result[f"{error}_median"] = float(np.median(values))
+            result[f"{error}_mean"] = float(np.mean(values))
             result[f"{error}_max"] = float(np.max(values))
 
     return result
@@ -55,15 +57,15 @@ def summarize_seed_study(runs_folder):
                 summary = yaml.safe_load(file)
             per_series.setdefault(case_type, {})[run_name] = run_summary(summary)
 
-    # Median, minimum and maximum over the runs
+    # Median, mean, standard deviation, minimum and maximum over the runs
     study = {}
     for case_type, runs in per_series.items():
         keys = list(next(iter(runs.values())).keys())
         over_runs = {}
         for key in keys:
             values = [run[key] for run in runs.values() if key in run]
-            over_runs[key] = {"median": float(np.median(values)), "min": float(np.min(values)),
-                              "max": float(np.max(values))}
+            over_runs[key] = {"median": float(np.median(values)), "mean": float(np.mean(values)),
+                              "std": float(np.std(values)), "min": float(np.min(values)), "max": float(np.max(values))}
 
         # Runs without summary of this series
         missing_runs = [os.path.basename(f) for f in run_folders if os.path.basename(f) not in runs]
@@ -73,7 +75,7 @@ def summarize_seed_study(runs_folder):
     with open(os.path.join(runs_folder, "seed_study_summary.yaml"), "w") as file:
         yaml.dump(study, file, default_flow_style=False, sort_keys=False)
 
-    # Table of each series: one row per run, then the median over the runs
+    # Table of each series: one row per run, then the median, mean and standard deviation over the runs
     for case_type, series in study.items():
         keys = list(series["over_runs"].keys())
         print(f"\n{case_type}: {series['n_runs']} runs")
@@ -82,6 +84,7 @@ def summarize_seed_study(runs_folder):
         print(f"{'run':<12}" + "".join(f"{key:>32}" for key in keys))
         for run_name, run in series["runs"].items():
             print(f"{run_name:<12}" + "".join(f"{run.get(key, float('nan')):>32.4g}" for key in keys))
-        print(f"{'median':<12}" + "".join(f"{series['over_runs'][key]['median']:>32.4g}" for key in keys))
+        for stat in ["median", "mean", "std"]:
+            print(f"{stat:<12}" + "".join(f"{series['over_runs'][key][stat]:>32.4g}" for key in keys))
 
     return study
