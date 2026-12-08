@@ -178,7 +178,7 @@ def test_species_loss_weighting_training(tmp_path):
     manager.train_all_clusters()
     log = open(glob.glob(str(tmp_path / "nn_training_*.log"))[0]).read()
     assert "LOSS_WEIGHTS cluster=0" in log and "median(|omega_k|)/sigma_k" in log and "val_loss_unweighted=" in log
-    shares = [float(line.split("loss_share=")[1]) for line in log.splitlines() if "best_epoch" in line and "loss_share=" in line]
+    shares = [float(line.split("loss_share=")[1]) for line in log.splitlines() if "ERROR_VS_OMEGA" in line and "best_epoch" in line and "loss_share=" in line]
     assert np.isclose(sum(shares), 1.0, atol=1.0e-2)
 
 
@@ -194,9 +194,9 @@ def test_error_per_decade():
     assert np.isclose(rows[2][3], 0.2)
     assert np.isclose(rows[1][5], np.sqrt(np.sum(err[:2]**2) / np.sum(Omega[:2]**2)))
 
-    # Shares of the loss (w err^2)
+    # Shares of the loss (loss of each point, here w err^2)
     w = np.array([1.0, 2.0, 4.0, 8.0])
-    rows = error_per_decade(Omega, err, w)
+    rows = error_per_decade(Omega, err, w * err**2)
     assert np.isclose(sum(row[4] for row in rows), 1.0)
     assert np.isclose(rows[2][4], 4.0 * err[2]**2 / np.sum(w * err**2))
 
@@ -213,12 +213,11 @@ def test_error_vs_Omega_log(tmp_path):
     folder = tmp_path / "MODELS" / "MODEL_TEST" / "training" / "cluster_0"
     best = [f for f in os.listdir(folder) if f.startswith("Omega_points_best_epoch")]
     assert len(best) == 1 and "ERROR_VS_OMEGA cluster=0, epoch00001, median_error=" in log
-    for name in ["Omega_points", "Omega_loss_share", "Omega_absolute_error", "Omega_relative_error"]:
-        assert os.path.isfile(folder / f"{name}_epoch00001.png")
-        assert os.path.isfile(folder / best[0].replace("Omega_points", name))
+    tags = ["epoch00001", best[0][len("Omega_points_"):-4]]
     assert sorted(f for f in os.listdir(folder) if f.startswith("Omega")) == sorted(
-        [f"{name}_{tag}.png" for name in ["Omega_points", "Omega_loss_share", "Omega_absolute_error", "Omega_relative_error"]
-         for tag in ["epoch00001", best[0][len("Omega_points_"):-4]]])
+        [f"{name}_{tag}.png" for name in ["Omega_points", "Omega_absolute_error", "Omega_relative_error"] for tag in tags])
+    assert sorted(f for f in os.listdir(folder / "shares") if f.startswith("Omega")) == sorted(
+        [f"Omega_loss_share_{tag}.png" for tag in tags])
     for name in glob.glob(str(tmp_path / "nn_training_*.log")):
         os.remove(name)
 

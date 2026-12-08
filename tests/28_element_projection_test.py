@@ -7,6 +7,7 @@ Check:
 - project_elements gives the same result on numpy arrays and tensors, conserves the elements, and has finite gradients;
 - the training loss on the projected state is the loss on the state of NNInference.advance with yk_renormalization: 3
   (same equations, independent code path), and raw_state_loss_weight adds the usual loss on the network output;
+- the losses of the points of the training diagnostics (NN_manager._point_losses) have the training loss as mean;
 - with 3 rollout steps, the loss is the one of a chain computed separately with NNInference.advance, with the correction;
 - NNInference warns once if these networks are used with another correction.
 
@@ -194,6 +195,39 @@ def test_one_step_loss(tmp_path, capsys, output_omegas, log_transform_Y, log_tra
     assert "project_elements" in capsys.readouterr().out
     inference.advance(T[:2], Y[:2], pressure, dt, np.zeros(2, dtype=int), 0)
     assert "project_elements" not in capsys.readouterr().out
+
+
+def test_point_losses(tmp_path):
+    """Losses of the points of the diagnostics (NN_manager._point_losses): their mean is the training loss of one step
+    (projection and raw_state_loss_weight), for the MSE, L1 and Huber losses, without weights, with weights per point,
+    per point and species, and per species."""
+
+    species, data, manager, model = prepare_case(tmp_path, False, True, 1, 1)
+
+    def tensor(a):
+        return torch.tensor(a, dtype=torch.float64, device=manager.device)
+
+    X, Y = tensor(data["X"]), tensor(data["Y"])
+    scalers = [tensor(data[key]) for key in ["X_mean", "X_std", "Y_mean", "Y_std"]]
+    n, N = Y.shape
+    rng = np.random.default_rng(0)
+    all_weights = [None, tensor(rng.random((n, 1))), tensor(rng.random((n, N))), tensor(rng.random((1, N)))]
+
+    with torch.no_grad():
+        for loss_fn in [torch.nn.MSELoss(), torch.nn.L1Loss(), torch.nn.HuberLoss()]:
+            for weights in all_weights:
+                expected = manager._one_step_loss(loss_fn, X, model(X), Y, *scalers, raw_weight, weights).item()
+                losses = manager._point_losses(model, loss_fn, X, Y, np.arange(n), *scalers, weights)
+                assert losses.shape == (n,) and np.isclose(losses.mean().item(), expected, rtol=1.0e-12)
+
+                # Subset of the points: their own weights
+                idx = np.arange(0, n, 3)
+                w_idx = None if weights is None else (weights if weights.shape[0] == 1 else weights[idx])
+                expected = manager._one_step_loss(loss_fn, X[idx], model(X[idx]), Y[idx], *scalers, raw_weight, w_idx).item()
+                losses = manager._point_losses(model, loss_fn, X, Y, idx, *scalers, weights)
+                assert np.isclose(losses.mean().item(), expected, rtol=1.0e-12)
+
+    assert loss_fn.reduction == "mean"
 
 
 def test_clip_before_projection(tmp_path, monkeypatch):
