@@ -129,6 +129,10 @@ dmypy.json
 /ai_reacting_flows/stochastic_reactors_data_gen/EMST/*.o
 /scripts/STOCH_DTB_*
 /scripts/*/STOCH_DTB_*
+/scripts/*/FLAMELETS_DTB_*
+/scripts/*/MERGED_DTB_*
+/scripts/*/job.[oe]*
+/scripts/*/check_gpu.[oe]*
 /scripts/*/SEED_STUDY/
 /scripts/*/RUNS/
 /scripts/inlets*
