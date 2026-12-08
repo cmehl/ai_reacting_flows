@@ -43,7 +43,7 @@ Each step copies its input YAML into its output folder to document the run.
   `NN_inference.py` (`NNInference`: ANN chemistry step on a batch of states, shared by `NNTesting` and the stochastic
   reactors; `network_step` returns the intermediate values of the step), `nnice_export.py` (`nnice_model.h5`: networks,
   scalers, transforms, clustering and reference values for NNICE, written at the end of training; format described in
-  its docstring: update it with the file), `NN_testing.py` (`NNTesting`: runs the reference/ANN test cases), `NN_testing_metrics.py` (error metrics),
+  its docstring: update it with the file), `NN_testing.py` (`NNTesting`: runs the reference/ANN test cases), `NN_testing_metrics.py` (error metrics), `seed_study.py` (summary of the tests of a seed study, runs `RUNS/seed_<s>/` of `scripts/H2_0D_1D_BENCH/ann_training_multi_gpu.sh`),
   `NN_testing_plots.py` (plots of the tests).
 - `tools/`: `utilities.py` (phi <-> Y_k, element/atomic matrices from Cantera, adiabatic flame, 0D reactor, `PRINT`),
   `transforms.py` (log/Box-Cox transforms, scaling, network output to Y_k, k-means features: shared by

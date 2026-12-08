@@ -224,6 +224,17 @@ Errors: 0-D cases give the simulation error $\mathcal{E}_i$ (`E_sim`), the error
 
 A case that fails (e.g. the ANN diverges and Cantera cannot set its state) is skipped and the series continues: the number of failed cases is printed at the end of the series and logged (`SERIES_FAILURES`, each failure as `CASE_FAILED` with its parameters and error), and the summary gives `n_failed` and `failed_cases`. For 0-D cases, the summary also gives the number of failed cases per cluster of the network of their last ANN step (`n_failed_per_cluster`, `none` for a failure before the first ANN step), and each failed case its `cluster`. Means and tables are over the cases that ran. With `plots: true`, a failed 0-D case plots its temperature until the failure, CVODE and ANN (stability steps included), with the cluster of each ANN step in transparent grey on a second axis and the error as title (`Temperature_failed.png` in the folder of the case followed by `_FAILED`): the y-axis is the CVODE range with a margin of 20 % (at least 50 K), so that the diverging temperatures leave the frame.
 
+### Seed studies
+
+The result of a training depends on its random numbers (initial weights, order of the batches): two trainings with the same inputs can differ by a factor of 5 on the mean `E_sim` of the 0D tests of `H2_0D_1D_BENCH`, so training settings are compared over several seeds, not on single runs. `learning.seed` fixes the random numbers of each cluster. `scripts/H2_0D_1D_BENCH/ann_training_multi_gpu.sh` (orion, one node with 4 GPUs) trains the case with the seeds of its list `SEEDS`, at the same time, in `RUNS/seed_<s>/`, tests each run with `nn_testing.yaml` (serial, after its training), and writes the summary of the tests over the seeds (`seed_study.py`, also `python seed_study_summary.py` from the case folder):
+
+```
+RUNS/
+├── seed_<s>/                             copies of the inputs (learning.seed = s, models_folder of the run), MODELS/, TESTING_<model>/, training.out, testing.out
+└── seed_study_summary.yaml               per series of tests and per run: n_cases, n_failed, median and max over the cases of E_sim,
+                                          T_final_error_percent and tau_ign_error_percent (when the series has them); median, min, max over the runs
+```
+
 `speedup_benchmark.csv` gives, for each batch size, the ANN time [s], the ANN and CVODE times per state [s] and the speed-up ([theory: speed-up benchmark](docs/theory.md#speed-up-benchmark)).
 
 Single cases can also be run from Python (`test_0D_ignition`, `test_0D_pyrolysis`, `test_1D_premixed`, `test_1D_diffusion`), as in `notebooks/ann_model_testing.py`.
