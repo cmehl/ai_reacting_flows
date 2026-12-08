@@ -1,0 +1,24 @@
+# Learning database of the augmented database FLAMELETS_DTB_NH3_0D_1D_BENCH_AUG (python dtb_processing.py dtb_processing_aug.yaml).
+database_params:
+  database_type: flamelets
+  dtb_folder_suffix: NH3_0D_1D_BENCH_AUG
+  dtb_file: solutions.h5
+  database_name: dtb
+  dt_var: false
+  rollout: false              # Database from time_step_type: rollout (default false)
+  fuel: NH3
+  mech_file: ../../data/chemical_mechanisms/mech_nh3_noArHe.yaml
+data_processing:
+  log_transform_X: 1
+  log_transform_Y: 1
+  threshold: 1.0e-20          # As NH3_0D_REACTORS: NOx traces kept
+  T_threshold: 600.0
+  output_omegas: true
+  with_N_chemistry: true      # N2 predicted: it reacts with NH3 and NOx
+  lambda_bct: 0.1             # Box-Cox parameter, with log_transform 2 (default 0.1)
+  log_excluded_species: []    # Species kept on the linear scale (default [])
+data_clustering:
+  clusterize_on: phys
+  clustering_method: kmeans
+  nb_clusters: 3
+train_set_size: 0.75

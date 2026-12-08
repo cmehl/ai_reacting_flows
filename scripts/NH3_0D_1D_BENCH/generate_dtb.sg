@@ -1,0 +1,19 @@
+#!/bin/bash
+# Generation of the flamelets database on 64 cores of orion: sbatch generate_dtb.sg [inputs file] from the case folder,
+# in the Python environment of the repository and with the MPI modules loaded.
+# Inputs: dtb_params_flmts.yaml (default) or dtb_params_flmts_aug.yaml (augmented database).
+#SBATCH -J PYTHON_NH3_bench_dtb      # Job name
+#SBATCH -N 1                         # Number of nodes
+#SBATCH --ntasks-per-node 64         # MPI ranks
+#SBATCH -t 0-10:00:00                # Elapsed time limit (days-hours:minutes:seconds)
+#SBATCH -o job.o%j                   # Standard output. %j is the job id
+#SBATCH -e job.e%j                   # Error output. %j is the job id
+#SBATCH -q normal                    # Class Job
+#SBATCH --wckey vkm03001             # Project ID
+
+set -x
+ulimit -s unlimited
+
+PARAMS_FILE=${1:-dtb_params_flmts.yaml}
+
+mpirun -np $SLURM_NTASKS python generate_0D_dtb.py $PARAMS_FILE
