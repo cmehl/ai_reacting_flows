@@ -86,5 +86,8 @@ learning:
   # Learnable species weights (Kendall et al. 2018, work in progress, for tests only)
   uncertainty_weighting: false       # (default false)
 
+  # Random numbers
+  seed: null                         # Seed of the initial weights and batches of each cluster (default null: not seeded)
+
   # Diagnostics
   omega_diagnostics_epochs: []       # With output_omegas: epochs of the errors per decade of Omega (default [])

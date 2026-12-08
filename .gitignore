@@ -130,6 +130,7 @@ dmypy.json
 /scripts/STOCH_DTB_*
 /scripts/*/STOCH_DTB_*
 /scripts/*/SEED_STUDY/
+/scripts/*/RUNS/
 /scripts/inlets*
 /scripts/*.pkl
 /scripts/MODEL_*
