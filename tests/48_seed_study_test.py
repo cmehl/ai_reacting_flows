@@ -96,3 +96,6 @@ def test_seed_study_summary(tmp_path):
 
     with open(tmp_path / "seed_study_summary.yaml") as file:
         assert yaml.safe_load(file) == study
+
+    # Summary written again, with the summary of the first one in the folder
+    assert summarize_seed_study(str(tmp_path)) == study

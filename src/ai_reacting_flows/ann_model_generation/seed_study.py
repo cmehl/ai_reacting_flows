@@ -40,7 +40,9 @@ def run_summary(summary):
 
 def summarize_seed_study(runs_folder):
     """Summary of the test results of the runs <runs_folder>/seed_<s>/ (see module docstring). Returns it as a dict."""
-    run_folders = sorted(glob.glob(os.path.join(runs_folder, "seed_*")), key=lambda f: int(f.split("_")[-1]))
+    # Run folders seed_<s> sorted by seed (not seed_study_summary.yaml of an earlier summary)
+    run_folders = [f for f in glob.glob(os.path.join(runs_folder, "seed_*")) if os.path.isdir(f)]
+    run_folders = sorted(run_folders, key=lambda f: int(f.split("_")[-1]))
 
     # Results of each run, per series of test cases
     per_series = {}
