@@ -20,6 +20,7 @@ Layout (format_version 1), arrays with one row per point / cluster:
                         input_names         network inputs: Temperature, species_ANN, (dt if dt_var)
                         output_names        network outputs: species_ANN
                         log_transform_X/Y   0: none, 1: log(max(Y, threshold)), 2: Box-Cox (max(Y, 0)**lambda_bct - 1) / lambda_bct
+                                            (inverse: max(lambda_bct y + 1, 0)**(1 / lambda_bct))
                         threshold [-], lambda_bct [-], log_excluded_species (kept on a linear scale)
                         output_omegas       outputs are increments (see tools/transforms.py, output_to_Yk)
                         dt_var, dt_eps [s]  if dt_var: last input log(max(dt, dt_eps)), dt [s]

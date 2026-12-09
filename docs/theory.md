@@ -188,7 +188,7 @@ The first step is the usual loss in both cases. The inputs are still the predict
 + If $1/\lambda$ is not an integer (e.g. $\lambda = 0.3$), $Y$ is NaN.
 + If $1/\lambda$ is an even integer (e.g. the default $\lambda = 0.1$), the result is valid but mirrored around the limit: $y = -11$ behaves like $y = -9$. The gradient of the next input with respect to the output changes sign, and large undershoots give non-physical values ($y = -25$ gives $Y \approx 58$).
 
-The same formula is used at inference, but in rollout training it also enters the gradients and the temperature update. Limiting the base in `transforms.inverse` would have to use a small positive value and not 0: at $Y = 0$ the derivative of $Y^\lambda$ is infinite, and the gradient becomes NaN.
+At inference (numpy), `transforms.inverse` clips the base to 0, so $Y = 0$ below the limit. In training (torch) the base is not clipped: in rollout training it also enters the gradients and the temperature update, and limiting it there would have to use a small positive value and not 0: at $Y = 0$ the derivative of $Y^\lambda$ is infinite, and the gradient becomes NaN.
 
 # Element projection in training
 

@@ -7,6 +7,7 @@ and with or without a species kept on a linear scale (log_excluded_species).
 Check: from the training data written by process_database, the shared functions of
 tools/transforms.py used at inference (inverse_species, output_to_Yk) give back Y_k(t) and Y_k(t+dt).
 The time step feature is log(dt), also without transform of the mass fractions.
+The inverse Box-Cox gives Y = 0 below -1/lambda_bct with numpy (inference), not NaN or a mirrored value.
 
 Independent of the other tests.
 """
@@ -15,6 +16,7 @@ import h5py
 import numpy as np
 import oyaml as yaml
 import pytest
+import torch
 from ai_reacting_flows.databases_processing.database_processing import LearningDatabase
 import ai_reacting_flows.tools.transforms as transforms
 
@@ -104,3 +106,19 @@ def test_dt_always_logged():
     assert np.allclose(transforms.transform_dt(dt), np.log(dt))
     features = transforms.kmeans_features(T, Y, dt, ["H2", "O2"], "all", 0, 1.0e-10, 0.2, [])
     assert np.allclose(features, np.column_stack([T, Y, np.log(dt)]))
+
+
+@pytest.mark.parametrize("lambda_bct", [0.1, 0.3])
+def test_boxcox_inverse_below_limit(lambda_bct):
+    """lambda_bct = 0.1: 1/lambda even, mirrored value without clip; 0.3: NaN without clip."""
+
+    Y_t = np.array([-1.5 / lambda_bct, -1.0 / lambda_bct, -0.5 / lambda_bct])
+
+    # Inference (numpy): Y = 0 at and below the limit, unchanged above it
+    Y = transforms.inverse(Y_t, 2, lambda_bct)
+    assert np.array_equal(Y[:2], [0.0, 0.0])
+    assert np.isclose(Y[2], 0.5**(1.0 / lambda_bct))
+
+    # Training (torch): no clip, same value above the limit
+    Y_torch = transforms.inverse(torch.tensor(Y_t), 2, lambda_bct)
+    assert np.isclose(Y_torch[2].item(), Y[2])

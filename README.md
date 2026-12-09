@@ -94,7 +94,7 @@ The `EMST_POPE` mixing model (Subramaniam & Pope, with an age property of the pa
 
 ## 2. Learning database
 
-The class `LearningDatabase` builds the training data: temperature threshold, undersampling based on the heat release rate, transformation (log or Box-Cox), output as $Y_k(t+dt)-Y_k(t)$ if `output_omegas: true`, clustering (k-means or progress variable), train/validation split and standardization. The transforms and the network and k-means features are defined once in `tools/transforms.py`, shared by processing, training and inference.
+The class `LearningDatabase` builds the training data: temperature threshold, undersampling based on the heat release rate, transformation (log or Box-Cox), output as $Y_k(t+dt)-Y_k(t)$ if `output_omegas: true`, clustering (k-means or progress variable), train/validation split (by state: with multiple dt, the rows of one state, one per dt, are in the same set; `train_val_split.py`) and standardization. The transforms and the network and k-means features are defined once in `tools/transforms.py`, shared by processing, training and inference.
 
 The script `dtb_processing.py` creates a `LearningDatabase` (which reads `dtb_processing.yaml` and the h5 database; `LearningDatabase(params_file)` reads another inputs file, copied as `dtb_processing.yaml` in the learning database) and calls its methods. Typical order:
 
@@ -343,7 +343,7 @@ Cases are sampled in the given bounds with Latin hypercube sampling.
 | `data_clustering.clustering_method` | `kmeans` or `progvar` (bounds given to `clusterize_dataset`) |
 | `data_clustering.clusterize_on` | Multi-dt only: k-means on `phys` (T, $Y_k$), `dt`, or `all` |
 | `data_clustering.nb_clusters` | Number of clusters |
-| `train_set_size` | Fraction of data used for training (rest is validation) |
+| `train_set_size` | Fraction of the states used for training (rest is validation); with `dt_var`, all time steps of a state are in the same set |
 
 ## `networks_params.yaml` (training)
 
@@ -366,7 +366,7 @@ Cases are sampled in the given bounds with Latin hypercube sampling.
 | `learning.epochs_list` | Number of epochs, one per cluster |
 | `learning.omega_diagnostics_epochs` | With `output_omegas: true`: epochs (from 0) at which the errors and loss share per decade of $\Omega$ are logged (`ERROR_VS_OMEGA`), and the numbers of points, absolute errors and relative errors plotted in `training/cluster_<i>/Omega_points_epoch<e>.png`, `Omega_absolute_error_epoch<e>.png`, `Omega_relative_error_epoch<e>.png`, and the shares of the points and of the loss (training loss of one step: type of loss, element projection and weights as in training; with rollout, first step only) per decade of $\Omega$ (`shares/Omega_loss_share_epoch<e>.png`) and per bin of progress variable (`shares/loss_share_progvar_epoch<e>.png`, 20 bins over the range of the cluster, if `Prog_var_val` is in `training_data.h5`); for the same bins, the gradient of the loss of each bin: shares of the points, loss and gradient norm, and cosine with the total gradient (`shares/gradient_share_Omega_epoch<e>.png`, `gradient_share_progvar_epoch<e>.png`, log lines `GRADIENT_VS_OMEGA`, `GRADIENT_VS_PROGVAR`), and cosines between the gradients of the bins (`shares/gradient_cosines_Omega_epoch<e>.png`, `gradient_cosines_progvar_epoch<e>.png`) (see [theory](docs/theory.md#loss-weighting)). They are always computed for the model kept after training (`_best_epoch<e>`). Default `[]` |
 | `learning.seed` | Seed of the random numbers of the training (initial weights, order of the batches), set at the start of each cluster: two trainings with the same seed and inputs give the same networks on CPU (on GPU, possibly up to rounding). Used by the [seed studies](#seed-studies). Default `null`: not seeded, each training is different |
-| `learning.val_every` | Validation is computed every `val_every` epochs (default 10) |
+| `learning.val_every` | Validation is computed every `val_every` epochs (default 10) and at the last epoch; the model kept is the one of the best validation |
 | `learning.rollout_start_epoch` | With a rollout database: training on the first step only before this epoch, on all the steps after, to save time (one network pass instead of `rollout_steps`). The validation loss stays on all the steps, and the learning rate schedule is not restarted. Default 0 (rollout from the start) |
 | `learning.rollout_target` | With a rollout database: `state` (default), loss on the error of the predicted state at each step; `increment`, loss on the predicted increment compared to the true increment of the reference trajectory, as in Liu et al. (2026): the error added at each step, not the accumulated one (see [theory](docs/theory.md#rollout-training)). `increment` needs `output_omegas: true` |
 | `learning.precision` | Floating-point type of training: `float64` (default) or `float32` (faster, especially on GPU; check the accuracy against a `float64` training, e.g. the error of the smallest decade of $\Omega$ and the tests). The networks are saved in `float64` in both cases, so testing, inference and NNICE are unchanged |

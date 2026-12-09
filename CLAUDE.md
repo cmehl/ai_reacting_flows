@@ -36,6 +36,7 @@ Each step copies its input YAML into its output folder to document the run.
 - `databases_processing/`: `database_processing.py` (`LearningDatabase`), `generate_var_dt_dtb.py` (multi-dt and rollout databases),
   `merge_databases.py` (merging of solution files into `MERGED_DTB_<suffix>`, `database_type: merged`),
   `read_solutions.py` (reading of X, Y, DT of all iterations of a solution file: shared by `LearningDatabase` and multi-dt),
+  `train_val_split.py` (train/validation split by state: with multiple dt, all dt of a state in the same set),
   `processing_parameters.py` (processing parameters written as attributes of `training_data.h5`, read by training and
   testing; YAML fallback for older databases).
 - `ann_model_generation/` (PyTorch): `NN_manager.py` (training, optionally on rollouts, with the element projection and with increment weights or learnable species weights (uncertainty weighting, work in progress, for tests only) in the loss; losses MSE/L1/Huber,

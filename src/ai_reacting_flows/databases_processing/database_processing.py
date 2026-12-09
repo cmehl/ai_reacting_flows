@@ -31,12 +31,12 @@ import seaborn as sns
 from sklearn.cluster import KMeans
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler #, MinMaxScaler
-from sklearn.model_selection import train_test_split
 
 import ai_reacting_flows.tools.utilities as utils
 import ai_reacting_flows.tools.transforms as transforms
 from ai_reacting_flows.databases_processing.processing_parameters import write_processing_parameters
 from ai_reacting_flows.databases_processing.read_solutions import read_solutions
+from ai_reacting_flows.databases_processing.train_val_split import split_by_state
 from ai_reacting_flows.tools.loss_weighting import increment_norm, OMEGA_FLOOR
 from ai_reacting_flows.tools.skip_inactive import active_states
 
@@ -997,6 +997,13 @@ class LearningDatabase(object):
             else:
                 Y_p = Y[X["cluster"]==i_cluster]
 
+            # State of each row of the cluster: row i_state * n_dt + i_dt of the flattened arrays with multiple dt
+            rows_in_cluster = np.flatnonzero((X["cluster"]==i_cluster).values)
+            if self.dt_var:
+                state_of_row = rows_in_cluster // self.dt_array.shape[1]
+            else:
+                state_of_row = rows_in_cluster
+
             # Reset indexes
             X_p = X_p.reset_index(drop=True)
 
@@ -1097,12 +1104,16 @@ class LearningDatabase(object):
                 Y_p = Y_p.drop("N2_Y", axis=1)
 
 
-            # Train validation split
+            # Train validation split, by state: with multiple dt, the rows of one state (one per dt) go to the same
+            # set, so that the validation states are not seen in training
+            rows_train, rows_val = split_by_state(state_of_row, self.train_set_size, seed)
+
+            X_train, X_val = X_p.iloc[rows_train], X_p.iloc[rows_val]
+            Y_train, Y_val = Y_p.iloc[rows_train], Y_p.iloc[rows_val]
+            progvar_val = progvar[rows_val]
             if self.rollout:
-                # Same draw for all arrays: rows stay aligned
-                X_train, X_val, Y_train, Y_val, Y_rollout_train, Y_rollout_val, Y_N2_train, Y_N2_val, _, progvar_val = train_test_split(X_p, Y_p, Y_rollout_p, Y_N2_p, progvar, train_size=self.train_set_size, random_state=seed)
-            else:
-                X_train, X_val, Y_train, Y_val, _, progvar_val = train_test_split(X_p, Y_p, progvar, train_size=self.train_set_size, random_state=seed)
+                Y_rollout_train, Y_rollout_val = Y_rollout_p[rows_train], Y_rollout_p[rows_val]
+                Y_N2_train, Y_N2_val = Y_N2_p[rows_train], Y_N2_p[rows_val]
 
             # === SCALERS ===
             # NORMALIZING X
