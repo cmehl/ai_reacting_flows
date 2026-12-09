@@ -1,6 +1,6 @@
 """
 Test 31: increment weights of the training loss (learning.loss_weighting_p, loss_weighting_eps, loss_weighting_q,
-loss_weighting_min_count, loss_weighting_per_species).
+loss_weighting_min_count, loss_weighting_per_species, loss_weighting_normalization).
 
 Check:
 - increment_norm and increment_weights: p = q = 0 gives weights 1; weights (Omega + eps)^(-p), one per point,
@@ -13,8 +13,11 @@ Check:
 - error_per_decade, and its log and plots after training, for outputs that are increments only;
 - per species: the weights of species k are those of |omega_k| / sigma_k, mean 1 per species; on the H2 learning
   database, (n, n_species) weights from the Cantera mass fractions, weighted MSE, and training logs;
+- per species with global normalization: weights proportional to (|omega_k| / sigma_k + eps)^(-p) with the same
+  factor for all species, mean 1 over all species; reference given for validation points; on the H2 learning
+  database, passed by NN_manager;
 - errors for outputs that are not increments of ln Y, for another loss than MSE, and for per-species weights without
-  loss_weighting_p or loss_weighting_q.
+  loss_weighting_p or loss_weighting_q, and for a global normalization without per-species weights or unknown.
 
 Independent of the other tests.
 """
@@ -30,6 +33,7 @@ import cantera as ct
 
 from ai_reacting_flows.tools.loss_weighting import increment_norm, increment_weights, species_increment_weights, error_per_decade, effective_fraction
 from ai_reacting_flows.ann_model_generation.NN_manager import NN_manager
+from ai_reacting_flows.tools import transforms
 from h2_learning_database import write_h2_learning_database, mech_file, threshold
 
 p = 1.0
@@ -182,6 +186,39 @@ def test_species_loss_weighting_training(tmp_path):
     assert np.isclose(sum(shares), 1.0, atol=1.0e-2)
 
 
+def test_species_increment_weights_global():
+    rng = np.random.default_rng(0)
+    omega = rng.normal(size=(500, 3)) * 10.0**rng.uniform(-4.0, 0.0, size=(500, 3))
+    sigma = omega.std(axis=0)
+
+    w, refs = species_increment_weights(omega, sigma, p, eps, normalization="global")
+
+    # Same factor for all species (q = 0): the mixed tolerance, mean 1 over all species
+    w_raw = (np.abs(omega) / sigma + eps) ** (-p)
+    assert np.allclose(w, w_raw / w_raw.mean())
+    assert np.isclose(w.mean(), 1.0) and not np.allclose(w.mean(axis=0), 1.0)
+
+    # Validation points with the references of training
+    w_val, _ = species_increment_weights(omega[:7], sigma, p, eps, refs=refs, normalization="global")
+    assert np.allclose(w_val, w[:7])
+
+
+def test_species_loss_weighting_global_training(tmp_path):
+    os.chdir(tmp_path)
+    write_h2_learning_database(tmp_path)
+    set_learning(tmp_path, loss_weighting_p=p, loss_weighting_eps=eps, loss_weighting_per_species=True,
+                 loss_weighting_normalization="global")
+
+    manager = NN_manager()
+    _, _, Y_train, _ = manager.read_training_data(0)
+    _, _, Ym, Yv = manager.get_scalers_stats(0)
+    W, _, _ = manager._loss_weights(Y_train, Ym, np.sqrt(Yv))
+
+    omega = transforms.unscale(Y_train, Ym, np.sqrt(Yv))
+    W_ref, _ = species_increment_weights(omega, np.sqrt(Yv), p, eps, normalization="global")
+    assert np.allclose(W, W_ref)
+
+
 def test_error_per_decade():
     Omega = np.array([2.0e-3, 5.0e-3, 2.0e-1, 0.0])
     err = np.array([1.0e-2, 3.0e-2, 4.0e-2, 1.0e-2])
@@ -254,4 +291,14 @@ def test_loss_weighting_errors(tmp_path):
     yaml.dump(params, open(dtb_yaml, "w"), default_flow_style=False)
     set_learning(tmp_path, loss_weighting_p=0.0, loss_weighting_per_species=True)
     with pytest.raises(ValueError, match="loss_weighting_per_species"):
+        NN_manager()
+
+    # Global normalization without per-species weights, unknown normalization
+    set_learning(tmp_path, loss_weighting_p=p, loss_weighting_eps=eps, loss_weighting_per_species=False,
+                 loss_weighting_normalization="global")
+    with pytest.raises(ValueError, match="loss_weighting_normalization: global"):
+        NN_manager()
+
+    set_learning(tmp_path, loss_weighting_per_species=True, loss_weighting_normalization="all")
+    with pytest.raises(ValueError, match="species or global"):
         NN_manager()

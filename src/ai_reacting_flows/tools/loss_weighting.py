@@ -1,6 +1,6 @@
 """
 Weights of the training loss based on the increments of the species (learning.loss_weighting_p, loss_weighting_eps,
-loss_weighting_q, loss_weighting_min_count, loss_weighting_per_species).
+loss_weighting_q, loss_weighting_min_count, loss_weighting_per_species, loss_weighting_normalization).
 
 WORK IN PROGRESS: these weights have not yet improved the tests of the networks (0D ignition, burnt gases). The
 options and their defaults may still change.
@@ -24,8 +24,9 @@ as an undersampling on Omega (LearningDatabase.undersample_Omega) without discar
 sigma_k; min_count bounds the weights of rare bins. Weights are normalized to a mean of 1 on the training points.
 
 With loss_weighting_per_species, one weight per point and per species (species_increment_weights): the same formula
-with |omega_ik| / sigma_k instead of Omega_i, bins and normalization (mean 1) per species. It prices the relative error
-of each species on its own increment, without the assumption of the same relative error for all species of a point.
+with |omega_ik| / sigma_k instead of Omega_i, bins and normalization (mean 1) per species (or over all species with
+loss_weighting_normalization: global). It prices the relative error of each species on its own increment, without the
+assumption of the same relative error for all species of a point.
 See docs/theory.md (Loss weighting).
 """
 
@@ -77,12 +78,18 @@ def increment_weights(Omega, p, eps, q=0.0, min_count=1, ref=None):
     return w / ref["mean"], ref
 
 
-def species_increment_weights(omega, sigma, p, eps, q=0.0, min_count=1, refs=None):
+def species_increment_weights(omega, sigma, p, eps, q=0.0, min_count=1, refs=None, normalization="species"):
     """Loss weights (n_points, n_species), one per point and per species, and the references of the training points
     (list, one per species, as increment_weights).
 
     Weights of species k: increment_weights of |omega_k| / sigma_k, so (|omega_ik| / sigma_k + eps)^(-p) times the
-    density factor of the bins of species k, normalized to a mean of 1 on the training points of species k.
+    density factor of the bins of species k, divided by
+
+        normalization "species": their mean on the training points of species k (each species keeps its share of the
+                                 usual loss)
+        normalization "global":  their mean on the training points of all species (with p = 2, the loss accepts the
+                                 same error eps sigma_k + |omega_ik| for all species, the mixed tolerance of an ODE
+                                 solver; species with mostly small increments get a larger share of the loss)
 
     omega: increments of ln Y_k [-] (n_points, n_species), sigma: their standard deviations [-] (n_species)
     p [-], eps [-] (units of sigma_k), q [-], min_count: as increment_weights
@@ -96,6 +103,12 @@ def species_increment_weights(omega, sigma, p, eps, q=0.0, min_count=1, refs=Non
     w = np.empty_like(omega)
     for k in range(n_species):
         w[:, k], refs[k] = increment_weights(np.abs(omega[:, k]) / sigma[k], p, eps, q, min_count, refs[k])
+
+    # Global normalization: back to the weights before normalization (times the mean of species k), divided by their
+    # mean on the training points of all species (mean of the means of the species, same number of points each)
+    if normalization == "global":
+        species_means = np.array([ref["mean"] for ref in refs])
+        w = w * species_means / species_means.mean()
 
     return w, refs
 
