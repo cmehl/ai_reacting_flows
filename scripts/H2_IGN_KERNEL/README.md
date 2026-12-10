@@ -12,3 +12,8 @@ To test the resulting neural network on a 0D case, use:
 ```bash
 python ann_model_testing.py
 ```
+To run the stochastic reactors with the ANN chemistry of `MODELS/MODEL_H2_POF_2023` instead of CVODE (results in
+`STOCH_DTB_H2_POF_2023_ANN/`, the training database is kept), use:
+```bash
+mpirun -n X python generate_stoch_dtb.py dtb_params_ann.yaml
+```
