@@ -1,0 +1,38 @@
+# Stochastic reactors of dtb_params.yaml with the ANN chemistry of MODELS/MODEL_H2_POF_2023
+# mpirun -n X python generate_stoch_dtb.py dtb_params_ann.yaml
+mech_file: ../../data/chemical_mechanisms/mech_H2.yaml
+inlets:
+  inlet_1:
+    type: cold_premixed
+    nb_particles: 500
+    fuel: H2
+    phi: 0.4
+    T: 300.0
+    P: 101325.0
+  inlet_2:
+    type: cold_premixed
+    nb_particles: 100
+    fuel: H2
+    phi: 0.4
+    T: 1200.0
+    P: 101325.0
+results_folder_suffix: H2_POF_2023_ANN   # Not the training database: the results folder is overwritten
+dtb_file: solutions.h5
+build_ml_dtb: false     # X, Y pairs not written (ANN states, not for training)
+augment_dataset: false   # HFRD perturbed states added at the end of the simulation (see README)
+time_step: 5.0e-07
+time_max: 0.004
+mixing_model: CURL_MODIFIED
+mixing_time: 0.0004
+read_mixing: false
+T_threshold: 600.0
+pv_species:
+- H2O
+fuel:
+- H2
+calc_mean_traj: false
+ML_inference_flag: true        # Chemistry with the ANN instead of CVODE
+ML_model_folder: MODEL_H2_POF_2023   # Model in MODELS/ (trained on STOCH_DTB_H2_POF_2023)
+ML_yk_renormalization: 3       # Element conservation, as yk_renormalization of nn_testing.yaml (3: Wan et al. 2020 with O on all its species)
+ML_hybrid_ann_cvode: 0         # CVODE instead of ANN if conservation error > tol: 0 never, 1 sum of Y_k, 2 elements
+ML_hybrid_ann_cvode_tol: 5.0e-05   # Tolerance on the conservation error [-]

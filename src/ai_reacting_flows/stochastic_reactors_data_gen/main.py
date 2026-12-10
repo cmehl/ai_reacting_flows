@@ -18,7 +18,10 @@ h5py.get_config().mpi
 MIXING_MODELS = ["CURL", "CURL_MODIFIED", "CURL_MODIFIED_DD", "EMST_SIMPLIFIED", "EMST_POPE"]
 
 
-def generate_stochastic_database(comm : 'MPI.Comm'):
+def generate_stochastic_database(comm : 'MPI.Comm', params_file="dtb_params.yaml"):
+    """Stochastic reactors from the inputs params_file of the current folder (default dtb_params.yaml, another name
+    to keep several runs of one case, e.g. with ANN chemistry). The inputs are copied to
+    STOCH_DTB_<results_folder_suffix>/dtb_params.yaml."""
 
     # Initial computation time
     t_ini = perf_counter()
@@ -26,7 +29,7 @@ def generate_stochastic_database(comm : 'MPI.Comm'):
     rank = comm.Get_rank()
 
     run_folder = os.getcwd()
-    with open(os.path.join(run_folder, "dtb_params.yaml"), "r") as file:
+    with open(os.path.join(run_folder, params_file), "r") as file:
         data_gen_parameters = yaml.safe_load(file)
 
     #==========================================================================
@@ -108,7 +111,7 @@ def generate_stochastic_database(comm : 'MPI.Comm'):
     if rank==0:
 
         # Copy of the input parameters in the results folder (rank 0 only: one writer of the file)
-        shutil.copy(os.path.join(run_folder, "dtb_params.yaml"), f"{run_folder:s}/STOCH_DTB_{data_gen_parameters['results_folder_suffix']}/dtb_params.yaml")
+        shutil.copy(os.path.join(run_folder, params_file), f"{run_folder:s}/STOCH_DTB_{data_gen_parameters['results_folder_suffix']}/dtb_params.yaml")
 
         #  End of simulation printing
         PRINT("")

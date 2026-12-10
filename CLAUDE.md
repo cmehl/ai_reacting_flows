@@ -13,7 +13,7 @@ The workflow has four steps, each driven by a YAML file read from the **current 
 
 | Step | Entry point | Input YAML | Output |
 |------|-------------|------------|--------|
-| 1. Database generation (MPI) | `stochastic_reactors_data_gen.main.generate_stochastic_database(comm)` or `flmts_reactors_data_gen.main.generate_flmts_database(comm)` | `dtb_params.yaml` / `dtb_params_flmts.yaml` | `STOCH_DTB_<suffix>/` (or `FLAMELETS_DTB_<suffix>/`) with `solutions.h5` |
+| 1. Database generation (MPI) | `stochastic_reactors_data_gen.main.generate_stochastic_database(comm[, params_file])` or `flmts_reactors_data_gen.main.generate_flmts_database(comm)` | `dtb_params.yaml` / `dtb_params_flmts.yaml` | `STOCH_DTB_<suffix>/` (or `FLAMELETS_DTB_<suffix>/`) with `solutions.h5` |
 | 1b. Optional multi-dt resampling (MPI) | `databases_processing.generate_var_dt_dtb.GenerateVariable_dt` | `dtb_params.yaml` (`time_step_type`, `time_step_range`, `nb_dt` or `rollout_dt`, `rollout_steps`, `new_file_name`) | new h5 file in the DTB folder |
 | 1c. Optional merging of databases (before 1b) | `databases_processing.merge_databases.merge_databases()` | `dtb_merging.yaml` (`input_databases`, `results_folder_suffix`, `dtb_file`, `pv_species`) | `MERGED_DTB_<suffix>/` with merged h5 file, read like `stoch` with `database_type: merged` |
 | 2. Learning database processing | `databases_processing.database_processing.LearningDatabase` (threshold, HRR or Omega undersampling (1D, or in 2D bins with a factor per bin), clustering, train/val split) | `dtb_processing.yaml` | `<DTB>/<database_name>/training_data.h5`, `kmeans_model.pkl`, copies of mechanism and yaml |
