@@ -117,6 +117,7 @@ class NN_manager():
         self.loss_weighting_q = learning_data.get("loss_weighting_q", 0.0)                # Exponent of the density weights (0: none)
         self.loss_weighting_min_count = learning_data.get("loss_weighting_min_count", 100) # Floor of the numbers of points per bin of Omega
         self.loss_weighting_per_species = learning_data.get("loss_weighting_per_species", False)  # One weight per point and per species
+        self.loss_weighting_normalization = learning_data.get("loss_weighting_normalization", "species")  # Per-species weights: mean 1 per species or over all species (global)
         self.loss_weighting = self.loss_weighting_p > 0.0 or self.loss_weighting_q > 0.0
         self.uncertainty_weighting = learning_data.get("uncertainty_weighting", False)     # Learnable weights of the species (Kendall et al. 2018), work in progress, for tests only
         self.seed = learning_data.get("seed", None)                                        # Seed of the random numbers of each cluster (None: not seeded)
@@ -156,6 +157,12 @@ class NN_manager():
         if self.loss_weighting_per_species and not self.loss_weighting:
             raise ValueError("loss_weighting_per_species needs loss_weighting_p or loss_weighting_q > 0")
 
+        if self.loss_weighting_normalization not in ["species", "global"]:
+            raise ValueError(f"loss_weighting_normalization must be species or global, got {self.loss_weighting_normalization}")
+
+        if self.loss_weighting_normalization == "global" and not self.loss_weighting_per_species:
+            raise ValueError("loss_weighting_normalization: global needs loss_weighting_per_species: true")
+
 
         # Log high-level dataset and processing configuration.
         self._log(
@@ -177,6 +184,7 @@ class NN_manager():
             f"loss_weighting_q={self.loss_weighting_q}, "
             f"loss_weighting_min_count={self.loss_weighting_min_count}, "
             f"loss_weighting_per_species={self.loss_weighting_per_species}, "
+            f"loss_weighting_normalization={self.loss_weighting_normalization}, "
             f"clustering_type={self.clustering_type}, "
             f"nb_clusters={self.nb_clusters}, "
         )
@@ -436,7 +444,8 @@ class NN_manager():
         # One weight per point and per species, from the increment of each species
         if self.loss_weighting_per_species:
             w, ref = species_increment_weights(omega, Yscaler_std, self.loss_weighting_p, self.loss_weighting_eps,
-                                               self.loss_weighting_q, self.loss_weighting_min_count, ref)
+                                               self.loss_weighting_q, self.loss_weighting_min_count, ref,
+                                               self.loss_weighting_normalization)
             return w, ref, Omega
 
         # One weight per point, from the norm of the increments of all its species

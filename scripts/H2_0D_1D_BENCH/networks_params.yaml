@@ -82,6 +82,7 @@ learning:
   loss_weighting_eps: null           # Floor eps [-] of Omega, in units of sigma_k, needed if p or q > 0 (default null)
   loss_weighting_min_count: 100      # With q > 0: floor of the numbers of points per bin (default 100)
   loss_weighting_per_species: false  # One weight per point and per species (default false)
+  loss_weighting_normalization: species  # Per-species weights: mean 1 per species (species) or over all species (global) (default species)
 
   # Learnable species weights (Kendall et al. 2018, work in progress, for tests only)
   uncertainty_weighting: false       # (default false)
