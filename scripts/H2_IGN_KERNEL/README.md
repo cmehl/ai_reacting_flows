@@ -8,6 +8,8 @@ python dtb_processing.py
 python ann_model_learning.py
 ```
 
+The database of `dtb_params.yaml` is augmented with HFRD perturbed states (`augment_dataset: true`, see the main `README.md`).
+
 To test the resulting neural network on a 0D case, use:
 ```bash
 python ann_model_testing.py
