@@ -90,6 +90,8 @@ Column names are stored in the `cols` attribute of each dataset. For canonical f
 
 Post-processing of a stochastic database is shown in `post_processing_stoch_reac.py`. `StochDatabase.plot_age_time` plots the mean and standard deviation of `Age` over time, with `residence_time` as a dashed line.
 
+Two (or more) stochastic reactors databases, e.g. with CVODE and ANN chemistry, are compared with `compare_mean_evolution` of `post_processing.py`: mass-weighted mean over the active particles of temperature and species, at each iteration of `all_states`, one figure per variable (example: `scripts/H2_IGN_KERNEL/compare_stoch_reac.py`).
+
 The `EMST_POPE` mixing model (Subramaniam & Pope, with an age property of the particles) is described in [theory: EMST mixing model](docs/theory.md#emst-mixing-model-emst_pope).
 
 ## 2. Learning database
