@@ -622,3 +622,59 @@ class StochDatabase(object):
         fig.tight_layout()
 
         fig.savefig(self.save_folder + f"/pnts_density_x{var_x}_y{var_y}_plot.png")
+
+#--------------------------------------------------------
+# COMPARISON OF STOCHASTIC REACTORS
+#--------------------------------------------------------
+
+def mean_evolution(stoch_dtb_folder, variables):
+    """Mass-weighted mean over the active particles of each variable of all_states, at each iteration of
+    solutions.h5.
+
+    Returns the time [s] (array of size nb_iterations) and a dict {variable: array of size nb_iterations}
+    (Temperature in K, species as mass fractions [-]).
+    """
+
+    with h5py.File(stoch_dtb_folder + "/solutions.h5", "r") as f:
+
+        nb_iterations = len(f.keys())
+        col_names = list(f["ITERATION_00000/all_states"].attrs["cols"])
+
+        time = np.empty(nb_iterations)
+        means = {var: np.empty(nb_iterations) for var in variables}
+
+        for i in range(nb_iterations):
+
+            data = f[f"ITERATION_{i:05d}/all_states"][()]
+            mass = data[:, col_names.index("Mass")]
+
+            time[i] = data[0, col_names.index("Time")]
+            for var in variables:
+                means[var][i] = np.average(data[:, col_names.index(var)], weights=mass)
+
+    return time, means
+
+
+def compare_mean_evolution(stoch_dtb_folders, labels, variables, save_folder):
+    """Plot the mean evolution (see mean_evolution) of each variable for several stochastic reactors databases
+    (e.g. CVODE and ANN chemistry): one figure per variable, saved as save_folder/mean_<variable>.png.
+    """
+
+    if not os.path.isdir(save_folder):
+        os.mkdir(save_folder)
+
+    # Mean evolutions of each database
+    results = [mean_evolution(folder, variables) for folder in stoch_dtb_folders]
+
+    for var in variables:
+
+        fig, ax = plt.subplots()
+        for (time, means), label in zip(results, labels):
+            ax.plot(1000.0 * time, means[var], label=label)
+
+        ax.set_xlabel("$t$ [ms]")
+        ax.set_ylabel(f"Mean {var} [K]" if var == "Temperature" else f"Mean $Y_{{{var}}}$ [-]")
+        ax.legend()
+        fig.tight_layout()
+        fig.savefig(save_folder + f"/mean_{var}.png", dpi=300)
+        plt.close(fig)
