@@ -1,12 +1,19 @@
-# Comparison of the mean evolution of temperature and species of two stochastic reactors databases:
-# here CVODE chemistry (dtb_params.yaml) and ANN chemistry (dtb_params_ann.yaml)
+# Comparison of stochastic reactors databases with a reference (inputs in compare_stoch_reac.yaml): here CVODE chemistry
+# (dtb_params.yaml) and ANN chemistry (dtb_params_ann.yaml)
 # python compare_stoch_reac.py
 
-from ai_reacting_flows.stochastic_reactors_data_gen.post_processing import compare_mean_evolution
+import os
+import shutil
 
-stoch_dtb_folders = ["./STOCH_DTB_H2_CURL", "./STOCH_DTB_H2_POF_2023_ANN"]
-labels = ["CVODE", "ANN"]
-variables = ["Temperature", "H2", "O2", "H2O", "H", "O", "OH", "HO2", "H2O2"]
-save_folder = "./compare_stoch_reac"
+import oyaml as yaml
 
-compare_mean_evolution(stoch_dtb_folders, labels, variables, save_folder)
+from ai_reacting_flows.stochastic_reactors_data_gen.compare_databases import compare_stoch_databases
+
+with open("compare_stoch_reac.yaml", "r") as file:
+    params = yaml.safe_load(file)
+
+errors = compare_stoch_databases(**params)
+print(yaml.dump(errors, default_flow_style=False, sort_keys=False))
+
+# Copy of the inputs to document the comparison
+shutil.copy("compare_stoch_reac.yaml", os.path.join(params["save_folder"], "compare_stoch_reac.yaml"))

@@ -1,0 +1,20 @@
+# Comparison of stochastic reactors databases with a reference (see stochastic_reactors_data_gen/compare_databases.py)
+# For the particle-wise errors, run the other databases with the mixing of the reference: copy its pairs_list.pkl and
+# CURL_rate_list.pkl to this folder and set read_mixing: true in their inputs
+databases:                                     # Reference first, then any number of databases compared with it
+- folder: STOCH_DTB_H2_CURL                    # CVODE chemistry (dtb_params.yaml)
+  label: CVODE
+- folder: STOCH_DTB_H2_POF_2023_ANN            # ANN chemistry (dtb_params_ann.yaml)
+  label: ANN
+variables:                                     # Temperature and species (columns of all_states)
+- Temperature
+- H2
+- O2
+- H2O
+- H
+- O
+- OH
+- HO2
+- H2O2
+nb_bins_progvar: 50                            # Bins of the progress variable in [0, 1] for the conditional means
+save_folder: compare_stoch_reac
