@@ -1,4 +1,5 @@
 import os
+import sys
 import oyaml as yaml
 
 import shutil
@@ -18,10 +19,26 @@ h5py.get_config().mpi
 MIXING_MODELS = ["CURL", "CURL_MODIFIED", "CURL_MODIFIED_DD", "EMST_SIMPLIFIED", "EMST_POPE"]
 
 
+class Tee:
+    """Text written to several streams (here the terminal and the log file of the run)."""
+
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, text):
+        for stream in self.streams:
+            stream.write(text)
+
+    def flush(self):
+        for stream in self.streams:
+            stream.flush()
+
+
 def generate_stochastic_database(comm : 'MPI.Comm', params_file="dtb_params.yaml"):
     """Stochastic reactors from the inputs params_file of the current folder (default dtb_params.yaml, another name
     to keep several runs of one case, e.g. with ANN chemistry). The inputs are copied to
-    STOCH_DTB_<results_folder_suffix>/dtb_params.yaml."""
+    STOCH_DTB_<results_folder_suffix>/dtb_params.yaml. What rank 0 prints is also written to
+    STOCH_DTB_<results_folder_suffix>/generation.log."""
 
     # Initial computation time
     t_ini = perf_counter()
@@ -51,17 +68,24 @@ def generate_stochastic_database(comm : 'MPI.Comm', params_file="dtb_params.yaml
 
     if rank==0:
 
+        # Remove existing results dir if already exists
+        results_folder = "STOCH_DTB_" + data_gen_parameters["results_folder_suffix"]
+        folder_removed = os.path.isdir(results_folder)
+        if folder_removed:
+            shutil.rmtree(results_folder)
+        os.mkdir(results_folder)
+
+        # What rank 0 prints also written to the log file of the run
+        terminal = sys.stdout
+        log_file = open(f"{results_folder}/generation.log", "w")
+        sys.stdout = Tee(terminal, log_file)
+
         PRINT("")
         PRINT(60 * "=")
         PRINT(" SIMULATION OF STOCHASTIC PARTICLES ")
         PRINT(60 * "=")
-
-        # Remove existing results dir if already exists
-        results_folder = "STOCH_DTB_" + data_gen_parameters["results_folder_suffix"]
-        if os.path.isdir(results_folder):
+        if folder_removed:
             PRINT("WARNING: existing results directory has been removed. \n")
-            shutil.rmtree(results_folder)
-        os.mkdir(results_folder)
 
         # Copying input files to results folder to document run
         shutil.copy(data_gen_parameters["mech_file"], results_folder)
@@ -124,3 +148,7 @@ def generate_stochastic_database(comm : 'MPI.Comm', params_file="dtb_params.yaml
         PRINT(f"  >> Cumulated time spent in simulation for writing results: {particle_cloud.timings['Writing'].sum():5.4f} s")
         PRINT(f"  >> Cumulated time spent in simulation for plotting results: {particle_cloud.timings['Plotting'].sum():5.4f} s")
         PRINT("")
+
+        # End of the log file
+        sys.stdout = terminal
+        log_file.close()
