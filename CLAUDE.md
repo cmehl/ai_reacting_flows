@@ -30,7 +30,7 @@ Each step copies its input YAML into its output folder to document the run.
   `particles_cloud.py` (time marching, mixing models CURL / CURL_MODIFIED / CURL_MODIFIED_DD / EMST_SIMPLIFIED / EMST_POPE, MPI distribution, h5 output,
   optional ANN chemistry with `ML_inference_flag`),
   `emst_pope.py` (EMST model of Subramaniam & Pope with particle ages, from Ren et al. emst.f; loops compiled with numba),
-  `particle.py` (one particle: reaction with Cantera, progress variable, HRR), `pre_processing.py` (inlet types:
+  `particle.py` (one particle: reaction with Cantera, progress variable, HRR), `compare_databases.py` (comparison of databases with a reference, e.g. CVODE and ANN chemistry: particle-wise errors, mean curves, conditional means on c, element conservation), `pre_processing.py` (inlet types:
   `cold_premixed`, `burnt_premixed`, `air`, `fuel`, `pure_species`, `burnt_from_flowrates`, `blank`), `post_processing.py`.
 - `flmts_reactors_data_gen/`: database from canonical flames (0D ignition and pyrolysis reactors, 1D premixed, 1D diffusion) — `database_flmts.py`.
 - `databases_processing/`: `database_processing.py` (`LearningDatabase`), `generate_var_dt_dtb.py` (multi-dt and rollout databases),

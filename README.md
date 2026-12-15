@@ -91,7 +91,14 @@ Column names are stored in the `cols` attribute of each dataset. For canonical f
 
 Post-processing of a stochastic database is shown in `post_processing_stoch_reac.py`. `StochDatabase.plot_age_time` plots the mean and standard deviation of `Age` over time, with `residence_time` as a dashed line.
 
-Two (or more) stochastic reactors databases, e.g. with CVODE and ANN chemistry, are compared with `compare_mean_evolution` of `post_processing.py`: mass-weighted mean over the active particles of temperature and species, at each iteration of `all_states`, one figure per variable (example: `scripts/H2_IGN_KERNEL/compare_stoch_reac.py`).
+Stochastic reactors databases, e.g. with CVODE (reference) and ANN chemistry with several models, are compared with a reference by `compare_stoch_databases` of `stochastic_reactors_data_gen/compare_databases.py` (example: `scripts/H2_IGN_KERNEL/compare_stoch_reac.py`, inputs in `compare_stoch_reac.yaml`: `databases`, a list of `folder` and `label`, reference first, then any number of databases; `variables` (temperature and species), `nb_bins_progvar`, `save_folder`). All the databases are on each plot. From `all_states` of each iteration, means mass-weighted over the active particles:
+
+1. particle-wise errors: RMS and maximum over the particles of the difference with the reference at each iteration (`particle_error_<var>.png`). Only meaningful if the runs have the same mixing: copy `pairs_list.pkl` and `CURL_rate_list.pkl` of the reference to the case folder and run the other databases with `read_mixing: true`, so that the chemistry is the only difference;
+2. mean curves (`mean_<var>.png`) and their errors: for the temperature $\lVert \bar T - \bar T_{ref} \rVert / \lVert \bar T_{ref} - \bar T_{ref}(0) \rVert$ (relative to the temperature rise), for the species $\mathrm{rms}(\bar Y_k - \bar Y_{k,ref}) / \max \bar Y_{k,ref}$;
+3. conditional means on the progress variable $\langle \cdot \mid c \rangle$ over all iterations (`conditional_<var>.png`);
+4. element conservation: relative difference of the mean element mass fractions `Y_C`, `Y_H`, `Y_O`, `Y_N` with the reference (`element_drift_<element>.png`).
+
+The numbers of 1, 2 and 4 are written in `errors.yaml`, one block per label.
 
 The `EMST_POPE` mixing model (Subramaniam & Pope, with an age property of the particles) is described in [theory: EMST mixing model](docs/theory.md#emst-mixing-model-emst_pope).
 

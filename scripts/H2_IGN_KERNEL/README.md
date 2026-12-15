@@ -20,8 +20,8 @@ To run the stochastic reactors with the ANN chemistry of `MODELS/MODEL_H2_POF_20
 mpirun -n X python generate_stoch_dtb.py dtb_params_ann.yaml
 ```
 
-To compare the mean evolution of temperature and species of the CVODE and ANN stochastic reactors (plots in
-`compare_stoch_reac/`; set the database folders at the top of the script), use:
+To compare the CVODE and ANN stochastic reactors, or more databases (particle-wise errors, mean curves, conditional means on the
+progress variable, element conservation; inputs in `compare_stoch_reac.yaml`, results in `compare_stoch_reac/`), use:
 ```bash
 python compare_stoch_reac.py
 ```
