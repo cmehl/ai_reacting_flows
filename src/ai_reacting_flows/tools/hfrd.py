@@ -6,6 +6,11 @@ one per species. The temperature and the mass fraction of N2 change by at most 1
 states; the mass fractions of the other species are changed by a power law, Y_k^(1 + d/10) with d in [-1, 1], and
 normalised. N2 treated as in Zhang et al., https://arxiv.org/abs/2312.05800. The mechanism must include N2.
 
+The power law changes ln Y_k by (d/B) ln Y_k: the smaller the species, the larger its relative change (up to a factor
+3 to 4 for radicals with B = 10). Optional max_ratio r: the range of the change is reduced to |ln Y_k| / B or ln r,
+the smaller of the two, so that Y_k^new / Y_k stays in [1/r, r] before normalisation (range reduced, not clipped:
+the perturbations stay uniform in it).
+
 A perturbed state is kept if its temperature is above 300 K and if its mass fractions of elements (C, H, O, N) [-]
 are in the range of the reference states (with a relative margin).
 
@@ -51,15 +56,22 @@ def hfrd_bounds(T, Y, elements_matrix, i_N2, margin=0.01):
     return bounds
 
 
-def perturb_state(T, Y, bounds, elements_matrix, i_N2, rng):
+def perturb_state(T, Y, bounds, elements_matrix, i_N2, rng, max_ratio=None):
     """Perturbed state (T_new [K], Y_new [-]) of the state (T, Y), or None if no draw is accepted in MAX_TRIES.
 
     bounds: from hfrd_bounds. rng: numpy random generator (one per state for results independent of the
-    number of MPI processes).
+    number of MPI processes). max_ratio: largest ratio Y_k^new / Y_k [-] of the power law (> 1), None for no limit.
     """
 
     Y = np.clip(Y, 0, 1)
     nb_species = len(Y)
+
+    # Range of the change of ln Y_k by the power law: |ln Y_k| / B, reduced to ln(max_ratio) if given
+    if max_ratio is not None:
+        if max_ratio <= 1.0:
+            raise ValueError(f"augment_max_ratio must be larger than 1 (here {max_ratio})")
+        with np.errstate(divide="ignore"):
+            log_range = np.minimum(-np.log(Y) / B, np.log(max_ratio))
 
     for _ in range(MAX_TRIES):
 
@@ -74,7 +86,12 @@ def perturb_state(T, Y, bounds, elements_matrix, i_N2, rng):
         Y_N2_new = Y[i_N2] + (d[i_N2] / A) * bounds["Y_N2_range"]
 
         # New mass fractions of the other species, normalised so that the sum with N2 is 1
-        Y_new = Y**(1.0 + d / B)
+        # Power law: ln Y_k^new = ln Y_k + d_k ln Y_k / B, i.e. a change of ln Y_k in [-|ln Y_k|/B, |ln Y_k|/B]
+        if max_ratio is None:
+            Y_new = Y**(1.0 + d / B)
+        # Same change, in a range reduced to ln(max_ratio) (same sign of the change as the power law for a given d_k)
+        else:
+            Y_new = Y * np.exp(-d * log_range)
         Y_new[i_N2] = 0.0
         Y_new = Y_new * (1.0 - Y_N2_new) / Y_new.sum()
         Y_new[i_N2] = Y_N2_new

@@ -269,6 +269,7 @@ Examples of all files can be found in `scripts/<CASE>/`. Units are SI.
 | `dtb_file` | Name of the output h5 file (e.g. `solutions.h5`) |
 | `build_ml_dtb` | If `true`, store `X`/`Y` pairs for ML |
 | `augment_dataset` | If `true` (optional, default `false`, needs `build_ml_dtb: true`), at the end of the simulation, add one randomly perturbed state per state `X` of the database (HFRD method of Ding *et al.*, `tools/hfrd.py`, the same as for the [canonical flames](#dtb_params_flmtsyaml-canonical-flames)), with the ranges of all the states of the database. The perturbed state is advanced with Cantera over the $dt$ of its iteration (frozen below `T_threshold`), and the pair is appended to `X` and `Y` of the iteration. Its heat release rate is recomputed, its progress variable is the one of its original state |
+| `augment_max_ratio` | With `augment_dataset`: largest ratio $Y_k^{new}/Y_k$ of the perturbation of the mass fractions (optional, default `null`: no limit). The power law changes $\ln Y_k$ by up to $|\ln Y_k|/10$ (factor 3 to 4 for radicals); this range is reduced to $\ln r$, so that $Y_k^{new}/Y_k \in [1/r, r]$ before normalisation, perturbations staying uniform in the reduced range. Example: `2.0` |
 | `time_step` | Constant $dt$ [s], or dict `{t_start: dt}` to change $dt$ over time (first key must be 0). Write `1.0e-5`, not `1e-5` (read as a string by YAML) |
 | `time_max` | End time [s] |
 | `automatic_termination` | Stop when temperature variance is low (optional, default `true`; set to `false` with `renewal_start_time`, as the run could stop before renewal starts) |
@@ -320,6 +321,7 @@ Multi-dt generation (`generate_multi_dt.py`) reads the same file, with the addit
 | `oned_prem_params` | `phi_bounds`, `T0_bounds` [K], `n_samples` |
 | `oned_diff_params` | `strain_bounds` [1/s], `T0_bounds` [K] (air inlet), `n_samples`, `width` [m], `T_fuel` [K] (fuel inlet, optional, default 300) |
 | `augment_dataset` | If `true`, add randomly perturbed states (temperature and $Y_k$, with one random number per species), following Ding *et al.* (`tools/hfrd.py`, shared with the stochastic reactors). The temperature and the mass fraction of N2 change by at most 1/8 of their range in the flamelet states of the same reactor type; the other mass fractions are changed by a power law, $Y_k^{1+d/10}$ with $d$ random in $[-1, 1]$, and normalised (the mechanism must include N2). A perturbed state is kept if its temperature is above 300 K and if its mass fractions of elements (C, H, O, N) are in the range of the flamelet states of the same reactor type (with a 1 % margin). Its heat release rate is recomputed, its progress variable is the one of its flamelet state |
+| `augment_max_ratio` | Largest ratio $Y_k^{new}/Y_k$ of the perturbation, as for the [stochastic reactors](#dtb_paramsyaml-stochastic-reactors) (optional, default `null`: no limit) |
 | `scatter_plot_variables` | `[x, y]` columns of the database plotted in `scatter_plot_<x>_<y>.png` (optional, default `[Temperature, H2O]`) |
 
 Cases are sampled in the given bounds with Latin hypercube sampling.
