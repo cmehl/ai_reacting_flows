@@ -19,6 +19,7 @@ dtb_file: solutions.h5
 build_ml_dtb: true
 augment_dataset: true    # HFRD perturbed states added at the end of the simulation (see README)
 augment_max_ratio: null  # HFRD: largest ratio Y_k^new / Y_k of the perturbed mass fractions (null: no limit, e.g. 2.0)
+augment_relaxation_steps: 0   # HFRD: relaxation of the perturbed states with Cantera over this number of dt (0: none, e.g. 5)
 time_step: 5.0e-07
 time_max: 0.004
 mixing_model: CURL_MODIFIED

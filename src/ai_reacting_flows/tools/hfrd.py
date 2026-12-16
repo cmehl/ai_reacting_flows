@@ -14,11 +14,18 @@ the perturbations stay uniform in it).
 A perturbed state is kept if its temperature is above 300 K and if its mass fractions of elements (C, H, O, N) [-]
 are in the range of the reference states (with a relative margin).
 
+Optional relaxation (relax_state): the perturbed state is advanced with Cantera over a few time steps before being
+used as input. The fast species (radicals) relax within a few time steps to their values for the perturbed slow
+variables (temperature, major species), which stay displaced. Without it, a perturbed radical goes back to these values
+within the time step of the pair: its increment ln Y_k(t+dt) - ln Y_k(t) is about the perturbation (0.7 for a factor
+2), much larger than the increments of the simulated states (about 0.04), and inflates the output scaler sigma_k.
+
 Shared by the canonical flames (database_flmts.py, reference states: flamelet states of the same reactor type) and
 the stochastic reactors (particles_cloud.py, reference states: all the states of the database).
 """
 
 import numpy as np
+import cantera as ct
 
 
 # Perturbation of the temperature and of N2: at most 1/A of their range
@@ -112,3 +119,17 @@ def perturb_state(T, Y, bounds, elements_matrix, i_N2, rng, max_ratio=None):
         return T_new, Y_new
 
     return None
+
+
+def relax_state(gas, T, P, Y, time):
+    """State (T [K], Y [-]) after a relaxation of the state (T [K], P [Pa], Y [-]) over time [s].
+
+    Constant pressure reactor, as for the chemistry step of the pairs. gas: Cantera Solution, left at the relaxed state.
+    """
+
+    gas.TPY = T, P, Y
+
+    sim = ct.ReactorNet([ct.IdealGasConstPressureReactor(gas)])
+    sim.advance(time)
+
+    return gas.T, gas.Y

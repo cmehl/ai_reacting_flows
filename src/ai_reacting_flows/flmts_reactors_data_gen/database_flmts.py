@@ -13,7 +13,7 @@ sns.set_style("darkgrid")
 from sklearn.model_selection import train_test_split
 
 from ai_reacting_flows.tools.utilities import get_elements_matrix, check_elements
-from ai_reacting_flows.tools.hfrd import hfrd_bounds, perturb_state
+from ai_reacting_flows.tools.hfrd import hfrd_bounds, perturb_state, relax_state
 
 class DatabaseFlamelets(object):
 
@@ -53,6 +53,7 @@ class DatabaseFlamelets(object):
 
         self.augment_dataset = data_gen_parameters["augment_dataset"]
         self.augment_max_ratio = data_gen_parameters.get("augment_max_ratio", None)   # HFRD: largest Y_k^new / Y_k
+        self.augment_relaxation_steps = data_gen_parameters.get("augment_relaxation_steps", 0)   # HFRD: relaxation [time_step]
 
         self.folder = "FLAMELETS_DTB_" + data_gen_parameters["results_folder_suffix"]
         self.dtb_file = data_gen_parameters["dtb_file"]
@@ -821,6 +822,8 @@ class DatabaseFlamelets(object):
         """Add one randomly perturbed state per flamelet state (HFRD method, see tools/hfrd.py): the reference
         states of the perturbation are the flamelet states of the same reactor type.
 
+        With augment_relaxation_steps n > 0, the perturbed state is relaxed with Cantera over n time_step [s] (fast
+        species back to their values for the perturbed slow variables, see tools/hfrd.py); the relaxed state is kept.
         The heat release rate [W/m3] of a perturbed state is recomputed; its progress variable [-] is the one of
         its flamelet state.
         """
@@ -865,6 +868,10 @@ class DatabaseFlamelets(object):
             if perturbed is None:
                 continue
             Tnew, Yknew = perturbed
+
+            # Relaxation of the perturbed state over augment_relaxation_steps time steps
+            if self.augment_relaxation_steps > 0:
+                Tnew, Yknew = relax_state(gas, Tnew, p, Yknew, self.augment_relaxation_steps * self.time_step)
 
             # Enthalpy [J/kg] of the new state
             gas.TPY = Tnew, p, Yknew

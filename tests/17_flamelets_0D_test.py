@@ -12,6 +12,8 @@ they have cooled down through the equilibrium temperature.
 With skip_initial_state, the initial mixture of each reactor is not stored, the other states are unchanged.
 With augment_data, the perturbed states have mass fractions of elements in the range of the flamelet states, and
 a temperature and a mass fraction of N2 within 1/8 of their range in the flamelet states from their flamelet state.
+With augment_relaxation_steps n, the perturbed states are those without relaxation advanced with Cantera over n
+time steps.
 With pyrolysis, the reactors start from the pure fuel, have reactor type 3, and their test conditions
 (sim_test_0D_pyro.csv) are read as conditions of the 0D_pyrolysis tests; augmentation works with ignition and
 pyrolysis reactors together.
@@ -150,6 +152,33 @@ def test_flamelets_0D_augmentation_elements(tmp_path):
     dY_N2 = dtb.df_augmented["N2"].to_numpy(dtype=float) - Y_N2_flamelet[dtb.df_augmented.index]
     assert np.all(np.abs(dY_N2) <= (Y_N2_flamelet.max() - Y_N2_flamelet.min()) / 8.0)
     assert np.allclose(dtb.df_augmented[gas.species_names].to_numpy(dtype=float).sum(axis=1), 1.0)
+
+
+def test_flamelets_0D_augmentation_relaxation(tmp_path):
+    os.chdir(tmp_path)
+    os.mkdir("FLAMELETS_DTB_TEST")
+
+    # Augmentation without and with relaxation over 2 time steps (same random draws)
+    nb_relax = 2
+    augmented = {}
+    for n in [0, nb_relax]:
+        dtb = DatabaseFlamelets(dict(params, augment_relaxation_steps=n), dc.DummyComm())
+        dtb.compute_0d_reactors(dict(zerod_params, solve_mode="dt_cfd"))
+        dtb.augment_data()
+        augmented[n] = dtb.df_augmented
+
+    assert len(augmented[0]) > 0
+    assert np.array_equal(augmented[0].index, augmented[nb_relax].index)
+
+    # Relaxed state: perturbed state advanced with Cantera over nb_relax time steps, enthalpy [J/kg] of the state
+    gas = ct.Solution(mech_file)
+    for (_, row_u), (_, row_r) in zip(augmented[0].iterrows(), augmented[nb_relax].iterrows()):
+        gas.TPY = row_u["Temperature"], row_u["Pressure"], row_u[gas.species_names].to_numpy(dtype=float)
+        sim = ct.ReactorNet([ct.IdealGasConstPressureReactor(gas)])
+        sim.advance(nb_relax * params["time_step"])
+        np.testing.assert_allclose(row_r["Temperature"], gas.T, rtol=1e-6)
+        np.testing.assert_allclose(row_r[gas.species_names].to_numpy(dtype=float), gas.Y, rtol=1e-4, atol=1e-10)
+        np.testing.assert_allclose(row_r["enthalpy"], gas.enthalpy_mass, rtol=1e-6, atol=1.0)
 
 
 def test_flamelets_0D_pyrolysis(tmp_path):
