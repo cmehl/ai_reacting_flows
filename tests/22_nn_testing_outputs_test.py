@@ -20,7 +20,7 @@ Check:
 - a failing case (e.g. diverging ANN) is skipped: the series continues, and the failed cases are counted,
   logged and written in the summary, also when all cases fail.
 - a 0D case failing during its stability steps after equilibrium only is not failed: its errors until equilibrium
-  are kept, its drifts are None, and it is counted in n_unstable, logged and written in unstable_cases.
+  are kept, its drift is None, and it is counted in n_unstable, logged and written in unstable_cases.
 
 Independent of the other tests.
 """
@@ -171,7 +171,7 @@ def test_nn_testing_outputs(tmp_path):
     assert os.path.isfile(os.path.join(output, "simulation_errors_0D_ignition_by_variable.png"))
 
     # Drifts after equilibrium (ANN continued for as many steps)
-    assert np.all(table["T_drift"] >= 0.0) and np.all(table["sumYk_drift"] >= 0.0)
+    assert np.all(table["T_drift"] >= 0.0)
 
     # Errors per cluster: all the steps of the series, and their mean is the mean of E_sim (same number of steps per case)
     by_cluster = pd.read_csv(os.path.join(output, "simulation_errors_0D_ignition_by_cluster.csv"))

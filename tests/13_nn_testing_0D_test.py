@@ -12,7 +12,7 @@ Check:
   equilibrium temperature, with the same number of ANN steps.
 - the cluster of each step is recorded (-2 for CVODE steps of the hybrid mode, with the criterion on the
   sum of mass fractions or on the element mass fractions), and the ANN can be
-  continued after equilibrium (drifts of T and of the sum of Y_k).
+  continued after equilibrium (drift of T).
 - with dT_tolerance, the 0D case stops later, when the CVODE temperature changes by less than dT_tolerance per step.
 - with cvode_initial_steps, the first steps are done by CVODE (cluster -2, same states as the reference) and the
   ANN does the other ones; the ANN warm-up on the initial mixture does not apply the element correction.
@@ -112,7 +112,7 @@ def test_nn_testing_0D(tmp_path):
     # Stability after equilibrium: ANN continued, drifts of T and sum(Y_k)
     test.hybrid_ann_cvode = 0
     result = test.run_0D_ignition_case(phi=0.6, T0=1200.0, pressure=pressure, dt=dt, max_simulation_time=4 * dt, stability_factor=2.0)
-    assert result["T_drift"] >= 0.0 and result["sumYk_drift"] >= 0.0
+    assert result["T_drift"] >= 0.0
     assert len(result["clusters"]) == 4 and np.all(result["clusters"] >= 0)
 
     # First step done by CVODE (database without the initial mixtures), the other ones by the ANN

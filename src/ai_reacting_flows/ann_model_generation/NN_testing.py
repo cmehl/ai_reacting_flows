@@ -234,7 +234,7 @@ class NNTesting():
             temperature of the initial mixture. The ANN is run for the same number of steps.
         stability_factor : float
             After these steps, the ANN alone (no CVODE fallback) is continued for stability_factor times
-            as many steps, to check that it stays at equilibrium (drift of T and sum of Y_k). 0 to skip.
+            as many steps, to check that it stays at equilibrium (drift of T). 0 to skip.
         gas_init_compo : str
             Cantera composition string used for the initial state (e.g. fuel+air
             for ignition, or pure fuel for pyrolysis).
@@ -449,13 +449,13 @@ class NNTesting():
         # ANN equilibrium (last temperature)
         Teq_ann = T_new
 
-        # Stability after equilibrium: ANN alone continued, drifts of T [K] from Teq_ann and of sum(Y_k) from 1.
+        # Stability after equilibrium: ANN alone continued, drift of T [K] from Teq_ann.
         # A failure of a stability step (e.g. diverging ANN) stops them: the case is unstable (stability_error), its
-        # drifts are None and its errors until equilibrium are kept
-        T_drift, sumYk_drift, states_stability, stability_error = None, None, None, None
+        # drift is None and its errors until equilibrium are kept
+        T_drift, states_stability, stability_error = None, None, None
         nb_ite_stability = int(round(stability_factor * nb_ite))
         if nb_ite_stability > 0:
-            T_drift, sumYk_drift = 0.0, 0.0
+            T_drift = 0.0
             states_stability = []
             try:
                 for _ in range(nb_ite_stability):
@@ -476,10 +476,9 @@ class NNTesting():
 
                     states_stability.append(state)
                     T_drift = max(T_drift, float(abs(T_new - Teq_ann)))
-                    sumYk_drift = max(sumYk_drift, float(abs(np.sum(Y_new) - 1.0)))
             except Exception as error:
                 stability_error = one_line_message(error)
-                T_drift, sumYk_drift = None, None
+                T_drift = None
 
             # Failure at the first stability step: no stability state
             if len(states_stability) == 0:
@@ -512,7 +511,6 @@ class NNTesting():
             "time_ann": time_ann,
             "clusters": np.array(clusters),
             "T_drift": T_drift,
-            "sumYk_drift": sumYk_drift,
             "stability_error": stability_error,
             "states_stability": None if states_stability is None else np.array(states_stability),
             "Omega_norm_ref": Omega_norm_ref,
@@ -1211,8 +1209,8 @@ class NNTesting():
 
         0D: simulation error E_sim [-] and its contributions E_<variable> (see _simulation_errors) over all the
         time steps, i.e. until CVODE equilibrium (equilibrium_steps, equilibrium_reached), error on the final temperature [%], ignition delays [s]
-        (time at which T exceeds T0 + 200 K) and their error [%] (ignition only), drifts after equilibrium (T_drift [K],
-        sumYk_drift [-], see _run_0D_case, None if not run).
+        (time at which T exceeds T0 + 200 K) and their error [%] (ignition only), drift after equilibrium (T_drift [K],
+        see _run_0D_case, None if not run).
         1D: a priori error E_sim [-], normalized as for 0D, on the states after one step dt from each grid
         point in x_window (mean over the points instead of the time steps), L2 error of the reaction
         rates of spec_to_plot over x_window (see NN_testing_metrics.l2_error), numbers of ANN and CVODE calls.
@@ -1243,7 +1241,6 @@ class NNTesting():
 
             # Stability after equilibrium (None if not run)
             errors["T_drift"] = result["T_drift"]
-            errors["sumYk_drift"] = result["sumYk_drift"]
 
         # 1D flames
         else:

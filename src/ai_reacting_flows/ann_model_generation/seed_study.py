@@ -5,8 +5,8 @@ with its test results TESTING_<model>/summary_<case type>.yaml. For each series 
 premixed, ...), the summary gives per run the number of cases and failed cases (and for 0D of unstable cases, failed during the
 stability steps after equilibrium only), and the median, mean and maximum over
 the cases of the simulation error E_sim [-] and, when the series has them, of the final temperature error
-T_final_error_percent [%], ignition delay error tau_ign_error_percent [%], and drifts after equilibrium T_drift [K]
-and sumYk_drift [-] (0D cases with stability_factor > 0); then the median, mean, standard deviation
+T_final_error_percent [%], ignition delay error tau_ign_error_percent [%], and drift after equilibrium T_drift [K]
+(0D cases with stability_factor > 0); then the median, mean, standard deviation
 (population, as the test summaries), minimum and maximum of these values over the runs. The median over the cases is
 given because the mean is set by a few diverging cases.
 The runs without results for a series (tests not run or killed) are listed in missing_runs, and left out of the
@@ -21,7 +21,7 @@ import numpy as np
 import oyaml as yaml
 
 # Errors of each case summarized over the cases (when the series has them)
-ERRORS = ["E_sim", "T_final_error_percent", "tau_ign_error_percent", "T_drift", "sumYk_drift"]
+ERRORS = ["E_sim", "T_final_error_percent", "tau_ign_error_percent", "T_drift"]
 
 
 def run_summary(summary):
