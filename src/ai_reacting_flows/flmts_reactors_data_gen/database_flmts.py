@@ -52,7 +52,6 @@ class DatabaseFlamelets(object):
         self.include_oned_diff = data_gen_parameters["include_oned_diff"]
 
         self.augment_dataset = data_gen_parameters["augment_dataset"]
-        self.augment_max_ratio = data_gen_parameters.get("augment_max_ratio", None)   # HFRD: largest Y_k^new / Y_k
         self.augment_relaxation_steps = data_gen_parameters.get("augment_relaxation_steps", 0)   # HFRD: relaxation [time_step]
 
         self.folder = "FLAMELETS_DTB_" + data_gen_parameters["results_folder_suffix"]
@@ -864,7 +863,7 @@ class DatabaseFlamelets(object):
             Yk = row.iloc[2:2 + self.nb_spec].values.astype(float)
             i_reac = row.iloc[5 + self.nb_spec]
 
-            perturbed = perturb_state(T, Yk, bounds[i_reac], elements_matrix, i_N2, rng, self.augment_max_ratio)
+            perturbed = perturb_state(T, Yk, bounds[i_reac], elements_matrix, i_N2, rng)
             if perturbed is None:
                 continue
             Tnew, Yknew = perturbed

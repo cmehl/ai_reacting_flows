@@ -1,5 +1,5 @@
 """
-Test 54: relaxation of the HFRD perturbed states (augment_relaxation_steps, tools/hfrd.py, relax_state).
+Test 53: relaxation of the HFRD perturbed states (augment_relaxation_steps, tools/hfrd.py, relax_state).
 
 Hot states of an H2/air ignition (h2_learning_database.py), perturbed with perturb_state, then relaxed over 5 dt.
 Check, with the increments |ln Y_k(t+dt) - ln Y_k(t)| of the radicals over one dt:

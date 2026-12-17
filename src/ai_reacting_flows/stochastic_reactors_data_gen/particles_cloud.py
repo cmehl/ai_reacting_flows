@@ -83,7 +83,6 @@ class ParticlesCloud(object):
 
         # Dabatase building
         self.build_ml_dtb = data_gen_parameters["build_ml_dtb"]
-        self.augment_max_ratio = data_gen_parameters.get("augment_max_ratio", None)   # HFRD: largest Y_k^new / Y_k
         self.augment_relaxation_steps = data_gen_parameters.get("augment_relaxation_steps", 0)   # HFRD: relaxation [dt]
 
         # Species names
@@ -1187,7 +1186,7 @@ class ParticlesCloud(object):
             P = X[k, 1]
             Y = X[k, 2:2 + self.nb_species]
 
-            perturbed = perturb_state(T, Y, bounds, self.A_atomic, i_N2, rng, self.augment_max_ratio)
+            perturbed = perturb_state(T, Y, bounds, self.A_atomic, i_N2, rng)
             if perturbed is None:
                 continue
             T_new, Y_new = perturbed

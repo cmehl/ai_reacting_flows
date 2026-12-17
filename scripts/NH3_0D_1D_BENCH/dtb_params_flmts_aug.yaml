@@ -60,6 +60,5 @@ oned_diff_params:           # Not computed (include_oned_diff: False)
   width: 0.02               # [m] distance between the inlets
   T_fuel: 300.0             # [K] fuel inlet (default 300)
 augment_dataset: True        # HFRD augmentation (tools/hfrd.py): perturbed states around the flamelet states
-augment_max_ratio: null      # Largest ratio Y_k^new / Y_k of the perturbed mass fractions (null: no limit, e.g. 2.0)
 augment_relaxation_steps: 0  # Relaxation of the perturbed states with Cantera over this number of time_step (0: none, e.g. 5)
 scatter_plot_variables: [Temperature, H2O]   # [x, y] of the scatter plot of the database
