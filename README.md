@@ -242,7 +242,8 @@ The result of a training depends on its random numbers (initial weights, order o
 RUNS/
 ├── seed_<s>/                             copies of the inputs (learning.seed = s, models_folder of the run), MODELS/, TESTING_<model>/, training.out, testing.out
 └── seed_study_summary.yaml               per series of tests and per run: n_cases, n_failed, median, mean and max over the cases of E_sim,
-                                          T_final_error_percent and tau_ign_error_percent (when the series has them); median, mean, std
+                                          T_final_error_percent, tau_ign_error_percent, T_drift and sumYk_drift (when the series has
+                                          them: drifts with stability_factor > 0); median, mean, std
                                           (population), min, max over the runs;
                                           missing_runs: runs without results for the series
 ```

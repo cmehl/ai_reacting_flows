@@ -24,7 +24,7 @@ torch_threads: 1                       # CPU threads of torch, 1 as one MPI rank
   max_simulation_time: 1.0e-02         # Maximum end time [s] if CVODE equilibrium is not reached
   T_eq_tolerance: 2.0                  # [K] CVODE and ANN stop when CVODE T is this close to the HP equilibrium (as zerod_params of the database)
   dT_tolerance: 1.0e-03                # [K] and when CVODE T changes by less than this over one step (as zerod_params of the database)
-  stability_factor: 0.0               # ANN continued for this times the steps after equilibrium (drifts), 0 to skip
+  stability_factor: 2.0               # ANN continued for this times the steps after equilibrium (drifts), 0 to skip
   cvode_initial_steps: 1               # First steps done by CVODE: 1 with skip_initial_state of the database
   conditions_file: FLAMELETS_DTB_NH3_0D_1D_BENCH/sim_test_0D.csv   # Test reactors of the database: phi in [0.6, 1.3], T0 in [1800, 2000] K
 
