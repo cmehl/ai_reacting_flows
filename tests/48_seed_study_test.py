@@ -54,11 +54,13 @@ def test_seed_training(tmp_path):
     assert "SEED cluster=0 seed=3" in logs and "SEED cluster=0 seed=4" in logs
 
 
-def write_summary(run_folder, n_failed, cases):
-    """summary_0D_ignition.yaml of one run, with the errors of each case."""
+def write_summary(run_folder, n_failed, cases, n_unstable=None):
+    """summary_0D_ignition.yaml of one run, with the errors of each case (n_unstable: None for a summary without it)."""
     folder = os.path.join(run_folder, "TESTING_MODEL_X")
     os.makedirs(folder)
     summary = {"n_cases": len(cases), "n_failed": n_failed, "cases": [{"params": {}, "errors": e} for e in cases]}
+    if n_unstable is not None:
+        summary["n_unstable"] = n_unstable
     with open(os.path.join(folder, "summary_0D_ignition.yaml"), "w") as file:
         yaml.dump(summary, file)
 
@@ -90,6 +92,13 @@ def test_seed_study_summary(tmp_path):
     run = series["runs"]["seed_10"]
     assert np.isclose(run["E_sim_median"], 2.0) and np.isclose(run["tau_ign_error_percent_median"], 4.0)
     assert "T_final_error_percent_median" not in run
+    assert "n_unstable" not in run   # Summary written before the unstable cases
+
+    # Unstable cases (failed during the stability steps) given per run and over the runs
+    write_summary(tmp_path / "unstable" / "seed_1", 0, [{"E_sim": 0.1}], n_unstable=1)
+    write_summary(tmp_path / "unstable" / "seed_2", 0, [{"E_sim": 0.1}], n_unstable=3)
+    unstable = summarize_seed_study(str(tmp_path / "unstable"))["0D_ignition"]
+    assert unstable["runs"]["seed_1"]["n_unstable"] == 1 and unstable["over_runs"]["n_unstable"]["max"] == 3
 
     over_runs = series["over_runs"]
     assert np.isclose(over_runs["E_sim_median"]["median"], 1.1)
