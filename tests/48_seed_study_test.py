@@ -54,11 +54,13 @@ def test_seed_training(tmp_path):
     assert "SEED cluster=0 seed=3" in logs and "SEED cluster=0 seed=4" in logs
 
 
-def write_summary(run_folder, n_failed, cases):
-    """summary_0D_ignition.yaml of one run, with the errors of each case."""
+def write_summary(run_folder, n_failed, cases, n_unstable=None):
+    """summary_0D_ignition.yaml of one run, with the errors of each case (n_unstable: None for a summary without it)."""
     folder = os.path.join(run_folder, "TESTING_MODEL_X")
     os.makedirs(folder)
     summary = {"n_cases": len(cases), "n_failed": n_failed, "cases": [{"params": {}, "errors": e} for e in cases]}
+    if n_unstable is not None:
+        summary["n_unstable"] = n_unstable
     with open(os.path.join(folder, "summary_0D_ignition.yaml"), "w") as file:
         yaml.dump(summary, file)
 
@@ -66,11 +68,11 @@ def write_summary(run_folder, n_failed, cases):
 def test_seed_study_summary(tmp_path):
 
     # Runs of seeds 2 and 10 (sorted by seed, not by name), the second with a case without ignition delay
-    write_summary(tmp_path / "seed_2", 0, [{"E_sim": 0.1, "tau_ign_error_percent": 1.0},
-                                          {"E_sim": 0.3, "tau_ign_error_percent": 3.0},
-                                          {"E_sim": 0.2, "tau_ign_error_percent": 2.0}])
-    write_summary(tmp_path / "seed_10", 2, [{"E_sim": 1.0, "tau_ign_error_percent": 4.0},
-                                           {"E_sim": 3.0, "tau_ign_error_percent": None}])
+    write_summary(tmp_path / "seed_2", 0, [{"E_sim": 0.1, "tau_ign_error_percent": 1.0, "T_drift": 1.0},
+                                          {"E_sim": 0.3, "tau_ign_error_percent": 3.0, "T_drift": 5.0},
+                                          {"E_sim": 0.2, "tau_ign_error_percent": 2.0, "T_drift": 3.0}])
+    write_summary(tmp_path / "seed_10", 2, [{"E_sim": 1.0, "tau_ign_error_percent": 4.0, "T_drift": 10.0},
+                                           {"E_sim": 3.0, "tau_ign_error_percent": None, "T_drift": 20.0}])
 
     # Run of seed 5 without results (tests killed)
     os.makedirs(tmp_path / "seed_5")
@@ -85,15 +87,24 @@ def test_seed_study_summary(tmp_path):
     assert run["n_cases"] == 3 and run["n_failed"] == 0
     assert np.isclose(run["E_sim_median"], 0.2) and np.isclose(run["E_sim_max"], 0.3)
     assert np.isclose(run["E_sim_mean"], 0.2)
+    assert np.isclose(run["T_drift_median"], 3.0) and np.isclose(run["T_drift_max"], 5.0)
 
     run = series["runs"]["seed_10"]
     assert np.isclose(run["E_sim_median"], 2.0) and np.isclose(run["tau_ign_error_percent_median"], 4.0)
     assert "T_final_error_percent_median" not in run
+    assert "n_unstable" not in run   # Summary written before the unstable cases
+
+    # Unstable cases (failed during the stability steps) given per run and over the runs
+    write_summary(tmp_path / "unstable" / "seed_1", 0, [{"E_sim": 0.1}], n_unstable=1)
+    write_summary(tmp_path / "unstable" / "seed_2", 0, [{"E_sim": 0.1}], n_unstable=3)
+    unstable = summarize_seed_study(str(tmp_path / "unstable"))["0D_ignition"]
+    assert unstable["runs"]["seed_1"]["n_unstable"] == 1 and unstable["over_runs"]["n_unstable"]["max"] == 3
 
     over_runs = series["over_runs"]
     assert np.isclose(over_runs["E_sim_median"]["median"], 1.1)
     assert np.isclose(over_runs["E_sim_median"]["min"], 0.2) and np.isclose(over_runs["E_sim_median"]["max"], 2.0)
     assert over_runs["n_failed"]["max"] == 2
+    assert np.isclose(over_runs["T_drift_max"]["max"], 20.0)
 
     # Mean over the cases of each run (0.2 and 2.0), then mean and population std over the runs
     assert np.isclose(over_runs["E_sim_mean"]["mean"], 1.1) and np.isclose(over_runs["E_sim_mean"]["std"], 0.9)

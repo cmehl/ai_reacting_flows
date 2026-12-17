@@ -21,7 +21,7 @@ from ai_reacting_flows.stochastic_reactors_data_gen.pre_processing import Inlet
 import ai_reacting_flows.stochastic_reactors_data_gen.emst_pope as emst_pope
 import ai_reacting_flows.tools.utilities as utils
 from ai_reacting_flows.tools.utilities import PRINT
-from ai_reacting_flows.tools.hfrd import hfrd_bounds, perturb_state
+from ai_reacting_flows.tools.hfrd import hfrd_bounds, perturb_state, relax_state
 from ai_reacting_flows.ann_model_generation.NN_inference import NNInference, use_cvode
 
 matplotlib.use('Agg')
@@ -83,6 +83,7 @@ class ParticlesCloud(object):
 
         # Dabatase building
         self.build_ml_dtb = data_gen_parameters["build_ml_dtb"]
+        self.augment_relaxation_steps = data_gen_parameters.get("augment_relaxation_steps", 0)   # HFRD: relaxation [dt]
 
         # Species names
         self.species_names = self.gas.species_names
@@ -1146,8 +1147,11 @@ class ParticlesCloud(object):
         """Add one randomly perturbed state per state X of the database, at the end of the simulation (HFRD
         method, see tools/hfrd.py): the reference states of the perturbation are all the states X of the database.
 
-        The perturbed state is advanced with Cantera (constant pressure reactor) over the time step dt [s] of its
-        iteration, frozen if its temperature is below T_threshold [K] (as in Particle.react). The X, Y pairs are
+        With augment_relaxation_steps n > 0, the perturbed state is first relaxed with Cantera over n dt [s] of its
+        iteration (fast species back to their values for the perturbed slow variables, see tools/hfrd.py); the relaxed
+        state is the input X. The state X is advanced with Cantera (constant pressure reactor) over the time step dt [s]
+        of its iteration. Relaxation and step are frozen if the temperature is below T_threshold [K] (as in
+        Particle.react). The X, Y pairs are
         appended to X and Y of the iteration (all_states, used for post-processing, is unchanged).
 
         Columns of X: heat release rate [W/m3] recomputed, progress variable [-] of the original state.
@@ -1186,6 +1190,12 @@ class ParticlesCloud(object):
             if perturbed is None:
                 continue
             T_new, Y_new = perturbed
+
+            # Relaxation of the perturbed state over augment_relaxation_steps dt, frozen below T_threshold
+            if self.augment_relaxation_steps > 0:
+                if T_new > self.T_threshold:
+                    time_relax = self.augment_relaxation_steps * self.dt[iteration_of_state[k]]
+                    T_new, Y_new = relax_state(self.gas, T_new, P, Y_new, time_relax)
 
             # Heat release rate [W/m3] of the perturbed state, as in Particle.compute_heat_release_rate
             self.gas.TPY = T_new, P, Y_new

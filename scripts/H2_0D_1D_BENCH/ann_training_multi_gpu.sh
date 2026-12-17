@@ -3,7 +3,8 @@
 # orion, each run tested with nn_testing.yaml on NB_TEST_RANKS MPI ranks: sbatch ann_training_multi_gpu.sh from the case
 # folder, in the Python environment of the repository (and with the MPI modules loaded).
 # The run of seed s is in RUNS/seed_<s>/, with a copy of networks_params.yaml (learning.seed set to s) and of
-# nn_testing.yaml (models_folder set to the model of the run), and a link to the database of the case: its model is in
+# nn_testing.yaml (models_folder set to the model of the run), and links to the databases of the case (all the folders
+# FLAMELETS_DTB_*: networks_params.yaml and nn_testing.yaml may read different ones): its model is in
 # RUNS/seed_<s>/MODELS/, its tests in RUNS/seed_<s>/TESTING_<model>/, its outputs in training.out and testing.out.
 # At the end, RUNS/seed_study_summary.yaml: errors of the tests of each run, and median, min, max over the runs
 # (seed_study_summary.py, can be rerun alone). RUNS/seed_<s>/ is overwritten if it exists (new_model_folder: true).
@@ -23,7 +24,6 @@ set -x
 
 NB_GPUS=4                            # GPUs of the job (--gres above)
 SEEDS="1 2 3 4"                      # One run per seed, run i on GPU (i-1) % NB_GPUS (more runs than GPUs: several per GPU)
-DATABASE=FLAMELETS_DTB_H2_0D_1D_BENCH
 NB_TEST_RANKS=8                      # MPI ranks of the tests of each run (number of runs x NB_TEST_RANKS <= tasks -n above)
 
 # CPU threads of each training (the node is shared by the runs)
@@ -52,7 +52,9 @@ for seed in $SEEDS; do
     cp $CASE/ann_model_learning.py $CASE/ann_model_testing.py $run/
     sed 's/^\( *seed:\) *[^ #]*/\1 '$seed'/' $CASE/networks_params.yaml > $run/networks_params.yaml
     sed 's/^models_folder: *[^ #]*/models_folder: '$MODEL'/' $CASE/nn_testing.yaml > $run/nn_testing.yaml
-    ln -sfn $CASE/$DATABASE $run/$DATABASE
+    for database in $CASE/FLAMELETS_DTB_*/; do
+        ln -sfn ${database%/} $run/
+    done
 
     (cd $run && CUDA_VISIBLE_DEVICES=$(( i % NB_GPUS )) python ann_model_learning.py > training.out 2>&1 \
              && mpirun -n $NB_TEST_RANKS --bind-to none python ann_model_testing.py > testing.out 2>&1) &

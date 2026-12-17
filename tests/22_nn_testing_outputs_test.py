@@ -19,6 +19,8 @@ Check:
   the drifts after equilibrium, the errors per cluster, and the speed-up benchmark on batches.
 - a failing case (e.g. diverging ANN) is skipped: the series continues, and the failed cases are counted,
   logged and written in the summary, also when all cases fail.
+- a 0D case failing during its stability steps after equilibrium only is not failed: its errors until equilibrium
+  are kept, its drift is None, and it is counted in n_unstable, logged and written in unstable_cases.
 
 Independent of the other tests.
 """
@@ -169,7 +171,7 @@ def test_nn_testing_outputs(tmp_path):
     assert os.path.isfile(os.path.join(output, "simulation_errors_0D_ignition_by_variable.png"))
 
     # Drifts after equilibrium (ANN continued for as many steps)
-    assert np.all(table["T_drift"] >= 0.0) and np.all(table["sumYk_drift"] >= 0.0)
+    assert np.all(table["T_drift"] >= 0.0)
 
     # Errors per cluster: all the steps of the series, and their mean is the mean of E_sim (same number of steps per case)
     by_cluster = pd.read_csv(os.path.join(output, "simulation_errors_0D_ignition_by_cluster.csv"))
@@ -261,5 +263,59 @@ def test_nn_testing_failed_cases(tmp_path):
         raise RuntimeError("diverged")
     test.run_0D_ignition_case = always_failing
     summary = test.run_testing()["0D_ignition"]
-    assert summary == {"n_cases": 0, "n_failed": 3, "n_failed_per_cluster": {"none": 3}, "failed_cases": summary["failed_cases"]}
+    assert summary == {"n_cases": 0, "n_failed": 3, "n_failed_per_cluster": {"none": 3}, "n_unstable": 0,
+                       "unstable_cases": [], "failed_cases": summary["failed_cases"]}
     assert len(summary["failed_cases"]) == 3
+
+
+def test_nn_testing_unstable_cases(tmp_path):
+    os.chdir(tmp_path)
+    write_h2_learning_database(tmp_path)
+    NN_manager().train_all_clusters()
+
+    series = {**series_parameters, "1D_premixed": {**series_parameters["1D_premixed"], "run": False},
+              "1D_diffusion": {**series_parameters["1D_diffusion"], "run": False},
+              "validation_set": {**series_parameters["validation_set"], "run": False},
+              "speedup_benchmark": {**series_parameters["speedup_benchmark"], "run": False}}
+    series["0D_ignition"] = {**series["0D_ignition"], "phi": [0.5, 0.6, 0.7], "stability_factor": 1.0}
+    test = NNTesting({**testing_parameters, **series, "device": "cpu"})
+    case = {"phi": 0.6, "T0": 1200.0, "pressure": pressure, "dt": dt, "max_simulation_time": 3 * dt, "T_eq_tolerance": 1.0}
+
+    # Calls of the network until equilibrium (case without stability steps)
+    advance_state_NN = test.advance_state_NN
+    calls = []
+    def counted(*args):
+        calls.append(1)
+        return advance_state_NN(*args)
+    test.advance_state_NN = counted
+    test.run_0D_ignition_case(**case, stability_factor=0.0)
+    nb_calls_simulation = len(calls)
+
+    # The case phi = 0.6 diverges at the second stability step
+    def diverging(*args):
+        calls.append(1)
+        if failing[0] and len(calls) == nb_calls_simulation + 2:
+            raise RuntimeError("diverged")
+        return advance_state_NN(*args)
+    test.advance_state_NN = diverging
+    failing = [False]
+    run_0D_ignition_case = test.run_0D_ignition_case
+    def case_with_counter(**params):
+        calls.clear()
+        failing[0] = params["phi"] == 0.6
+        return run_0D_ignition_case(**params)
+    test.run_0D_ignition_case = case_with_counter
+
+    summary = test.run_testing()["0D_ignition"]
+
+    # Not failed: errors until equilibrium kept, drifts None
+    assert summary["n_cases"] == 3 and summary["n_failed"] == 0
+    assert summary["n_unstable"] == 1
+    assert summary["unstable_cases"][0]["params"]["phi"] == 0.6
+    assert summary["unstable_cases"][0]["error"] == "RuntimeError: diverged"
+    errors = {c["params"]["phi"]: c["errors"] for c in summary["cases"]}
+    assert errors[0.6]["T_drift"] is None and errors[0.6]["E_sim"] is not None
+    assert errors[0.5]["T_drift"] is not None and errors[0.7]["T_drift"] is not None
+
+    log = "".join(open(name).read() for name in glob.glob("TESTING_MODEL_TEST/nn_testing_*.log"))
+    assert "CASE_UNSTABLE 0D_ignition" in log and "0 failed cases of 3, 1 unstable after equilibrium" in log

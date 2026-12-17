@@ -4,6 +4,7 @@
 # repository and with the MPI modules loaded.
 # Each run <runs folder>/seed_<s>/ is tested with its own nn_testing.yaml on all the tasks of the job, one run after
 # the other: its TESTING_<model>/ and testing.out are overwritten. Then <runs folder>/seed_study_summary.yaml.
+# The databases of the case (FLAMELETS_DTB_*) are linked again in each run, for the test cases of nn_testing.yaml.
 #SBATCH -J PYTHON_H2_bench_seed_tests  # Job name
 #SBATCH -N 1                         # Number of nodes
 #SBATCH --ntasks-per-node 32         # MPI ranks of the tests
@@ -19,6 +20,9 @@ RUNS_FOLDER=${1:-RUNS}
 
 CASE=$SLURM_SUBMIT_DIR
 for run in $CASE/$RUNS_FOLDER/seed_*/; do
+    for database in $CASE/FLAMELETS_DTB_*/; do
+        ln -sfn ${database%/} $run
+    done
     (cd $run && mpirun -n $SLURM_NTASKS python ann_model_testing.py > testing.out 2>&1)
 done
 

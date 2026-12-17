@@ -2,9 +2,11 @@
 
 The runs are the folders <runs_folder>/seed_<s>/ (written by scripts/H2_0D_1D_BENCH/ann_training_multi_gpu.sh), each
 with its test results TESTING_<model>/summary_<case type>.yaml. For each series of test cases (0D ignition, 1D
-premixed, ...), the summary gives per run the number of cases and failed cases, and the median, mean and maximum over
+premixed, ...), the summary gives per run the number of cases and failed cases (and for 0D of unstable cases, failed during the
+stability steps after equilibrium only), and the median, mean and maximum over
 the cases of the simulation error E_sim [-] and, when the series has them, of the final temperature error
-T_final_error_percent [%] and ignition delay error tau_ign_error_percent [%]; then the median, mean, standard deviation
+T_final_error_percent [%], ignition delay error tau_ign_error_percent [%], and drift after equilibrium T_drift [K]
+(0D cases with stability_factor > 0); then the median, mean, standard deviation
 (population, as the test summaries), minimum and maximum of these values over the runs. The median over the cases is
 given because the mean is set by a few diverging cases.
 The runs without results for a series (tests not run or killed) are listed in missing_runs, and left out of the
@@ -19,12 +21,16 @@ import numpy as np
 import oyaml as yaml
 
 # Errors of each case summarized over the cases (when the series has them)
-ERRORS = ["E_sim", "T_final_error_percent", "tau_ign_error_percent"]
+ERRORS = ["E_sim", "T_final_error_percent", "tau_ign_error_percent", "T_drift"]
 
 
 def run_summary(summary):
-    """Numbers of cases and failed cases, median, mean and maximum of ERRORS over the cases of one series of one run."""
+    """Numbers of cases, failed and unstable cases, median, mean and maximum of ERRORS over the cases of one series of one run."""
     result = {"n_cases": summary["n_cases"], "n_failed": summary["n_failed"]}
+
+    # 0D: cases failed during the stability steps after equilibrium (summaries written before: not given)
+    if "n_unstable" in summary:
+        result["n_unstable"] = summary["n_unstable"]
 
     for error in ERRORS:
 

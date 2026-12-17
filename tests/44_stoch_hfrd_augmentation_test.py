@@ -9,7 +9,9 @@ Check:
 - perturbed states are added (at most one per state) after them, with temperatures above 300 K and within
   1/8 of the temperature range of the database from their original state, mass fractions summing to 1 and
   mass fractions of elements in the range of the database;
-- Y of a perturbed state is the state advanced with Cantera over the time step.
+- Y of a perturbed state is the state advanced with Cantera over the time step;
+- with augment_relaxation_steps n, the perturbed states X are those without relaxation advanced with Cantera over
+  n time steps.
 
 Independent of the other tests.
 """
@@ -119,3 +121,46 @@ def test_stoch_hfrd_augmentation(tmp_path):
             np.testing.assert_allclose(y[2:2 + n_spec], gas.Y, rtol=1e-4, atol=1e-10)
 
     assert nb_added > 0
+
+
+def test_stoch_hfrd_relaxation(tmp_path):
+
+    nb_relax = 2
+
+    # Augmentation without relaxation (mixing pairs drawn and written)
+    unrelaxed = tmp_path / "unrelaxed"
+    unrelaxed.mkdir()
+    sol_unrelaxed = run(unrelaxed, dict(data_gen_parameters, augment_dataset=True))
+
+    # Augmentation with relaxation, same mixing pairs
+    relaxed = tmp_path / "relaxed"
+    relaxed.mkdir()
+    for name in ["pairs_list.pkl", "CURL_rate_list.pkl"]:
+        shutil.copy(unrelaxed / "STOCH_DTB_HFRD_TEST" / name, relaxed)
+    sol_relaxed = run(relaxed, dict(data_gen_parameters, augment_dataset=True, read_mixing=True,
+                                    augment_relaxation_steps=nb_relax))
+
+    gas = ct.Solution(mech_file)
+    n_spec = gas.n_species
+
+    nb_perturbed = 0
+    for grp in sol_unrelaxed:
+
+        # Same perturbed states (same random draws), found by the HRR of their Y set to -1
+        X_unrelaxed = sol_unrelaxed[grp]["X"]
+        X_relaxed = sol_relaxed[grp]["X"]
+        assert X_relaxed.shape == X_unrelaxed.shape
+        is_perturbed = sol_unrelaxed[grp]["Y"][:, -1] == -1.0
+        np.testing.assert_array_equal(sol_relaxed[grp]["Y"][:, -1] == -1.0, is_perturbed)
+        np.testing.assert_allclose(X_relaxed[~is_perturbed], X_unrelaxed[~is_perturbed], rtol=1e-12)
+        nb_perturbed += is_perturbed.sum()
+
+        # Perturbed state relaxed with Cantera over nb_relax time steps (all above T_threshold = 200 K)
+        for x_u, x_r in zip(X_unrelaxed[is_perturbed], X_relaxed[is_perturbed]):
+            gas.TPY = x_u[0], x_u[1], x_u[2:2 + n_spec]
+            sim = ct.ReactorNet([ct.IdealGasConstPressureReactor(gas)])
+            sim.advance(nb_relax * data_gen_parameters["time_step"])
+            np.testing.assert_allclose(x_r[0], gas.T, rtol=1e-6)
+            np.testing.assert_allclose(x_r[2:2 + n_spec], gas.Y, rtol=1e-4, atol=1e-10)
+
+    assert nb_perturbed > 0

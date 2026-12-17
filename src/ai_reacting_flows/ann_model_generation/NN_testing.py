@@ -74,6 +74,12 @@ def read_conditions_file(path, case_type):
     return [{param: float(row[col]) for col, param in CONDITIONS_COLUMNS[case_type].items()} for _, row in table.iterrows()]
 
 
+def one_line_message(error):
+    """Type and message of an exception on one line, without the frames of asterisks of Cantera errors."""
+    lines = [line.strip() for line in str(error).splitlines() if line.strip().strip("*")]
+    return f"{type(error).__name__}: {' '.join(lines)}"
+
+
 def print_errors(errors):
     """Print the errors of one case."""
 
@@ -228,7 +234,7 @@ class NNTesting():
             temperature of the initial mixture. The ANN is run for the same number of steps.
         stability_factor : float
             After these steps, the ANN alone (no CVODE fallback) is continued for stability_factor times
-            as many steps, to check that it stays at equilibrium (drift of T and sum of Y_k). 0 to skip.
+            as many steps, to check that it stays at equilibrium (drift of T). 0 to skip.
         gas_init_compo : str
             Cantera composition string used for the initial state (e.g. fuel+air
             for ignition, or pure fuel for pyrolysis).
@@ -443,31 +449,40 @@ class NNTesting():
         # ANN equilibrium (last temperature)
         Teq_ann = T_new
 
-        # Stability after equilibrium: ANN alone continued, drifts of T [K] from Teq_ann and of sum(Y_k) from 1
-        T_drift, sumYk_drift, states_stability = None, None, None
+        # Stability after equilibrium: ANN alone continued, drift of T [K] from Teq_ann.
+        # A failure of a stability step (e.g. diverging ANN) stops them: the case is unstable (stability_error), its
+        # drift is None and its errors until equilibrium are kept
+        T_drift, states_stability, stability_error = None, None, None
         nb_ite_stability = int(round(stability_factor * nb_ite))
         if nb_ite_stability > 0:
-            T_drift, sumYk_drift = 0.0, 0.0
+            T_drift = 0.0
             states_stability = []
-            for _ in range(nb_ite_stability):
+            try:
+                for _ in range(nb_ite_stability):
 
-                # Inactive state (skip_inactive): kept unchanged
-                if self.skip_inactive and self.is_inactive(state[0], state[1:], pressure, dt):
-                    T_new, Y_new = state[0], state[1:]
-                    self.failed_0D["clusters"].append(-1)
-                else:
-                    self.attribute_cluster(state, dt, progvar)
-                    self.failed_0D["cluster_last"] = self.cluster
-                    T_new, Y_new = self.advance_state_NN(state[0], state[1:], pressure, dt)
-                    self.failed_0D["clusters"].append(self.cluster)
+                    # Inactive state (skip_inactive): kept unchanged
+                    if self.skip_inactive and self.is_inactive(state[0], state[1:], pressure, dt):
+                        T_new, Y_new = state[0], state[1:]
+                        self.failed_0D["clusters"].append(-1)
+                    else:
+                        self.attribute_cluster(state, dt, progvar)
+                        self.failed_0D["cluster_last"] = self.cluster
+                        T_new, Y_new = self.advance_state_NN(state[0], state[1:], pressure, dt)
+                        self.failed_0D["clusters"].append(self.cluster)
 
-                state = np.append(T_new, Y_new)
-                self.failed_0D["T_ann"].append(state[0])
-                progvar = self.compute_progvar(state, pressure, Yc_u)
+                    state = np.append(T_new, Y_new)
+                    self.failed_0D["T_ann"].append(state[0])
+                    progvar = self.compute_progvar(state, pressure, Yc_u)
 
-                states_stability.append(state)
-                T_drift = max(T_drift, float(abs(T_new - Teq_ann)))
-                sumYk_drift = max(sumYk_drift, float(abs(np.sum(Y_new) - 1.0)))
+                    states_stability.append(state)
+                    T_drift = max(T_drift, float(abs(T_new - Teq_ann)))
+            except Exception as error:
+                stability_error = one_line_message(error)
+                T_drift = None
+
+            # Failure at the first stability step: no stability state
+            if len(states_stability) == 0:
+                states_stability = None
 
         # Norm Omega of the scaled increments of each step (see tools/loss_weighting.py): CVODE, and ANN until the end
         # of the stability steps
@@ -496,7 +511,7 @@ class NNTesting():
             "time_ann": time_ann,
             "clusters": np.array(clusters),
             "T_drift": T_drift,
-            "sumYk_drift": sumYk_drift,
+            "stability_error": stability_error,
             "states_stability": None if states_stability is None else np.array(states_stability),
             "Omega_norm_ref": Omega_norm_ref,
             "Omega_norm_ann": Omega_norm_ann,
@@ -971,7 +986,9 @@ class NNTesting():
         simulation error aggregated per dt (E(dt)). A case that fails (e.g. the ANN diverges and Cantera cannot set
         its state) is skipped: the series continues, and the number of failed cases (n_failed, for 0D also per cluster of the
         network of their last ANN step: n_failed_per_cluster) and their parameters, errors (and cluster for 0D)
-        (failed_cases) are printed, logged (CASE_FAILED, SERIES_FAILURES) and written in the summary. The errors of each case are also written in
+        (failed_cases) are printed, logged (CASE_FAILED, SERIES_FAILURES) and written in the summary. A 0D case that fails
+        only during its stability steps after equilibrium is not failed: its errors until equilibrium are kept, and it
+        is counted in n_unstable, with its parameters and error message in unstable_cases (logged CASE_UNSTABLE). The errors of each case are also written in
         simulation_errors_<case_type>.csv, and E(dt) in simulation_errors_<case_type>_by_dt.csv (plotted in
         simulation_errors_<case_type>_by_dt.png), with the mean contribution of each variable (plotted in
         simulation_errors_<case_type>_by_variable.png) and the mean speed-up. The errors per cluster and
@@ -998,6 +1015,7 @@ class NNTesting():
         # Results of the cases of this rank, each with the index of its case in the series
         entries = []
         failed = []         # Cases that failed: parameters and error message
+        unstable = []       # 0D cases that failed during the stability steps after equilibrium: parameters and error message
         point_errors = []   # Errors of each step (0D) or grid point (1D), for the errors per cluster
         for i_case in range(self.rank, len(cases), self.nb_ranks):
             case = cases[i_case]
@@ -1012,9 +1030,7 @@ class NNTesting():
                 result = self.run_case(case_type, case)
                 errors = self.case_errors(case_type, result, x_window)
             except Exception as error:
-                # On one line, without the frames of asterisks of Cantera errors
-                lines = [line.strip() for line in str(error).splitlines() if line.strip().strip("*")]
-                message = f"{type(error).__name__}: {' '.join(lines)}"
+                message = one_line_message(error)
                 print(f">> CASE FAILED: {message}")
                 self._log(f"CASE_FAILED {case_type} {case}: {message}")
                 failure = {"params": case, "error": message}
@@ -1035,6 +1051,12 @@ class NNTesting():
 
             print_errors(errors)
 
+            # 0D: failure during the stability steps, errors until equilibrium kept
+            if result.get("stability_error") is not None:
+                print(f">> CASE UNSTABLE: {result['stability_error']}")
+                self._log(f"CASE_UNSTABLE {case_type} {case}: {result['stability_error']}")
+                unstable.append((i_case, {"params": case, "error": result["stability_error"]}))
+
             if series["plots"]:
                 self.plot_case(case_type, case, result, x_window)
                 plt.close("all")
@@ -1050,32 +1072,37 @@ class NNTesting():
 
         # Results of all ranks on rank 0 (MPI)
         if self.comm is not None:
-            gathered = self.comm.gather((entries, failed, point_errors), root=0)
+            gathered = self.comm.gather((entries, failed, point_errors, unstable), root=0)
             if self.rank == 0:
                 entries = [item for results in gathered for item in results[0]]
                 failed = [item for results in gathered for item in results[1]]
                 point_errors = [item for results in gathered for item in results[2]]
+                unstable = [item for results in gathered for item in results[3]]
 
         # Summary written by rank 0, returned on all ranks
         summary = None
         if self.rank == 0:
             in_order = lambda items: [item for _, item in sorted(items, key=lambda indexed: indexed[0])]
-            summary = self._series_summary(case_type, cases, in_order(entries), in_order(failed), in_order(point_errors))
+            summary = self._series_summary(case_type, cases, in_order(entries), in_order(failed), in_order(point_errors),
+                                           in_order(unstable))
         if self.comm is not None:
             summary = self.comm.bcast(summary, root=0)
 
         return summary
 
 
-    def _series_summary(self, case_type, cases, entries, failed, point_errors):
+    def _series_summary(self, case_type, cases, entries, failed, point_errors, unstable):
         """Summary of a series (see run_series) from the results of its cases, in the order of the series: entries
         (parameters and errors of the cases that ran), failed (parameters and error message of the failed cases),
         point_errors (errors of each step or grid point, one table per case). 0D: failed cases also counted per cluster
-        of the network of their last ANN step (n_failed_per_cluster, none: failure before the first ANN step). Writes the summary and the tables of
+        of the network of their last ANN step (n_failed_per_cluster, none: failure before the first ANN step).
+        unstable: parameters and error message of the 0D cases that failed during the stability steps (n_unstable). Writes the summary and the tables of
         errors in TESTING_<model>/ and returns the summary."""
 
         # Number of failed cases
         msg = f"SERIES_FAILURES {case_type}: {len(failed)} failed cases of {len(cases)}"
+        if case_type.startswith("0D"):
+            msg += f", {len(unstable)} unstable after equilibrium"
         print(f"\n>> {msg}")
         self._log(msg)
 
@@ -1087,6 +1114,11 @@ class NNTesting():
             if None in clusters:
                 per_cluster["none"] = clusters.count(None)
             failures["n_failed_per_cluster"] = per_cluster
+
+        # 0D: cases failed during the stability steps only
+        if case_type.startswith("0D"):
+            failures["n_unstable"] = len(unstable)
+            failures["unstable_cases"] = unstable
 
         # All cases failed: summary of the failures only
         if len(entries) == 0:
@@ -1177,8 +1209,8 @@ class NNTesting():
 
         0D: simulation error E_sim [-] and its contributions E_<variable> (see _simulation_errors) over all the
         time steps, i.e. until CVODE equilibrium (equilibrium_steps, equilibrium_reached), error on the final temperature [%], ignition delays [s]
-        (time at which T exceeds T0 + 200 K) and their error [%] (ignition only), drifts after equilibrium (T_drift [K],
-        sumYk_drift [-], see _run_0D_case, None if not run).
+        (time at which T exceeds T0 + 200 K) and their error [%] (ignition only), drift after equilibrium (T_drift [K],
+        see _run_0D_case, None if not run).
         1D: a priori error E_sim [-], normalized as for 0D, on the states after one step dt from each grid
         point in x_window (mean over the points instead of the time steps), L2 error of the reaction
         rates of spec_to_plot over x_window (see NN_testing_metrics.l2_error), numbers of ANN and CVODE calls.
@@ -1209,7 +1241,6 @@ class NNTesting():
 
             # Stability after equilibrium (None if not run)
             errors["T_drift"] = result["T_drift"]
-            errors["sumYk_drift"] = result["sumYk_drift"]
 
         # 1D flames
         else:
