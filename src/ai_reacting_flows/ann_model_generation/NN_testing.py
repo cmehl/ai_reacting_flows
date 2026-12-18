@@ -123,7 +123,7 @@ class NNTesting():
         # Simple text log file in the output folder to trace parameters actually
         # used by this testing helper. Use a per-run timestamped filename so
         # logs do not accumulate across different executions.
-        # With MPI, the time stamp of rank 0, and one file per rank (the steps of the cases of a rank stay together)
+        # With MPI, the time stamp of rank 0, and one file per rank (the cases of a rank stay together)
         ts_run = datetime.now().strftime("%Y%m%d_%H%M%S")
         if comm is not None:
             ts_run = comm.bcast(ts_run, root=0)
@@ -131,14 +131,6 @@ class NNTesting():
         if self.rank > 0:
             self.log_path = os.path.join(self.output_folder, f"nn_testing_{ts_run}_rank{self.rank}.log")
 
-        def _log(msg: str):
-            """Append a timestamped message to the nn_testing.log file."""
-            ts = datetime.now().isoformat(timespec="seconds")
-            with open(self.log_path, "a") as _f:
-                _f.write(f"[{ts}] {msg}\n")
-
-        # Bind as instance method for reuse in other methods
-        self._log = _log
         # Model folder name
         self.models_folder = f"{self.run_folder}/MODELS/{testing_parameters['models_folder']}"
 
@@ -215,6 +207,14 @@ class NNTesting():
             f"nb_species_ref={self.nb_species_ref}, "
             f"nb_species_ANN={self.nb_species_ANN}"
         )
+
+
+    def _log(self, msg):
+        """Append the line msg, with its time stamp, to the log file of this rank (log_path)."""
+
+        ts = datetime.now().isoformat(timespec="seconds")
+        with open(self.log_path, "a") as file:
+            file.write(f"[{ts}] {msg}\n")
 
 #-----------------------------------------------------------------------
 #   0D TEST CASES
@@ -421,8 +421,6 @@ class NNTesting():
                 start = perf_counter()
                 T_new, Y_new, cluster = self._chemistry_step(T_old, Y_old, pressure, dt, progvar)
                 time_ann += perf_counter() - start
-
-                self._log(f"0D_STEP i={i}, T_old={float(T_old):.6e}, dt={float(dt):.6e}, cluster={cluster}")
 
             state = np.append(T_new, Y_new)
             self.failed_0D["T_ann"].append(state[0])
@@ -802,8 +800,6 @@ class NNTesting():
                 T_new, Y_new, clusters[i_reac] = self._chemistry_step(T_old, Y_old, pressure, dt, c[i_reac])
                 time_ann += perf_counter() - start
 
-                self._log(f"1D_CLUSTER i_reac={i_reac}, T={float(T_old):.6e}, dt={float(dt):.6e}, cluster={clusters[i_reac]}")
-
             Yt_dt_ann[:,i_reac] = np.reshape(Y_new,-1)
             T_dt_ann[i_reac] = T_new
 
@@ -980,6 +976,7 @@ class NNTesting():
             case = cases[i_case]
 
             print(f"\n>> {case_type}: {case}")
+            self._log(f"CASE {case_type} {case}")
 
             # Trajectory of the 0D case, set by _run_0D_case (None: no data of a previous case for a failure before it)
             self.failed_0D = None
