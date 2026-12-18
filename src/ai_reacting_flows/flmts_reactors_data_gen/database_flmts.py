@@ -1018,7 +1018,18 @@ class DatabaseFlamelets(object):
             sim = ct.ReactorNet([r])
 
             # Advancing to dt
-            sim.advance(self.time_step)
+            try:
+                sim.advance(self.time_step)
+
+            # Failure of CVODE (e.g. cold inlet state of a 1D flame with radical traces ~1e-14, n-heptane Polimi):
+            # same step again from the initial state, with a smaller absolute tolerance (default 1e-15)
+            except ct.CanteraError:
+                print(f"[rank {self.rank}] state {k_global} (T = {T:.1f} K): CVODE failed, step again with atol = 1e-20")
+                self.gas.TPY = T, p, Yk
+                r = ct.IdealGasConstPressureReactor(self.gas)
+                sim = ct.ReactorNet([r])
+                sim.atol = 1.0e-20
+                sim.advance(self.time_step)
 
             # Updated state
             Y_local[k_local, 0] = self.gas.T
