@@ -130,7 +130,7 @@ def test_nn_testing_0D(tmp_path):
         state_cvode = np.append(T_cvode, Y_cvode)
         assert np.allclose(state_cvode, state_cvode_result)
         for spec in expected:
-            k = 1 + test.spec_list_ref.index(spec)
+            k = 1 + test.inference.spec_list_ref.index(spec)
             expected[spec] = max(expected[spec], 100.0 * abs(state_ann[k] - state_cvode[k]) / result["states_ref"][-1, k])
     for spec in expected:
         assert np.isclose(result["Y_drift"][spec], expected[spec], rtol=1e-6)

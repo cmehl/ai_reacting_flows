@@ -120,10 +120,7 @@ class NNTesting():
             with open(os.path.join(self.output_folder, "nn_testing.yaml"), "w") as file:
                 yaml.dump(testing_parameters, file, default_flow_style=False, sort_keys=False)
 
-        # Simple text log file in the output folder to trace parameters actually
-        # used by this testing helper. Use a per-run timestamped filename so
-        # logs do not accumulate across different executions.
-        # With MPI, the time stamp of rank 0, and one file per rank (the cases of a rank stay together)
+        # Log file of the run (time stamp of rank 0), one file per rank so that the cases of a rank stay together
         ts_run = datetime.now().strftime("%Y%m%d_%H%M%S")
         if comm is not None:
             ts_run = comm.bcast(ts_run, root=0)
@@ -131,7 +128,7 @@ class NNTesting():
         if self.rank > 0:
             self.log_path = os.path.join(self.output_folder, f"nn_testing_{ts_run}_rank{self.rank}.log")
 
-        # Model folder name
+        # Folder of the networks
         self.models_folder = f"{self.run_folder}/MODELS/{testing_parameters['models_folder']}"
 
         # ANN chemistry: networks, scalers, clustering and processing parameters (shared with the stochastic reactors)
@@ -146,22 +143,16 @@ class NNTesting():
             if self.nb_ranks > 1:
                 torch.set_num_threads(1)
 
-        # Chemistry of the model, used by the reference (CVODE) computations
+        # Fuel and gas of the model, used by the reference (CVODE) computations; other chemistry data in self.inference
         self.fuel = self.inference.fuel
         self.gas = self.inference.gas
-        self.spec_list_ref = self.inference.spec_list_ref
-        self.nb_species_ref = self.inference.nb_species_ref
-        self.nb_species_ANN = self.inference.nb_species_ANN
-        self.remove_N2 = self.inference.remove_N2
-        self.pv_ind = self.inference.pv_ind
-        self.W_atoms = self.inference.W_atoms
 
-        # Chemistry (maybe an information to get from model folder ?)
+        # Species plotted
         self.spec_to_plot = testing_parameters["spec_to_plot"]
 
         # Species whose drift after equilibrium is given in the 0D cases (optional, see _run_0D_case)
         self.drift_species = testing_parameters.get("drift_species", [])
-        unknown = [spec for spec in self.drift_species if spec not in self.spec_list_ref]
+        unknown = [spec for spec in self.drift_species if spec not in self.inference.spec_list_ref]
         if len(unknown) > 0:
             raise ValueError(f"drift_species {unknown} not in the mechanism (unquoted NO is read as false by YAML)")
 
@@ -191,8 +182,7 @@ class NNTesting():
         self._X_val = []
         self._Y_val = []
 
-        # Log a concise summary of key parameters used for testing so that
-        # discrepancies with dtb_processing / NN_manager are easy to diagnose.
+        # Parameters of the model, to check consistency with dtb_processing / NN_manager
         self._log(
             "INIT: "
             f"models_folder={self.models_folder}, "
@@ -200,12 +190,12 @@ class NNTesting():
             f"dt_var={self.inference.dt_var}, "
             f"fuel={self.fuel}, "
             f"output_omegas={self.inference.output_omegas}, "
-            f"remove_N2={self.remove_N2}, "
+            f"remove_N2={self.inference.remove_N2}, "
             f"clusterize_on={self.inference.clusterize_on}, "
             f"clustering_method={self.inference.clustering_method}, "
             f"nb_clusters={self.inference.nb_clusters}, "
-            f"nb_species_ref={self.nb_species_ref}, "
-            f"nb_species_ANN={self.nb_species_ANN}"
+            f"nb_species_ref={self.inference.nb_species_ref}, "
+            f"nb_species_ANN={self.inference.nb_species_ANN}"
         )
 
 
@@ -278,7 +268,7 @@ class NNTesting():
         T_eq = self.gas.T
 
         # Progress variable species mass fraction in the initial (unburnt) mixture
-        Yc_u = state_ini[1:][self.pv_ind].sum()
+        Yc_u = state_ini[1:][self.inference.pv_ind].sum()
 
         # Default tolerance on the change of temperature over a step: the one on the distance to equilibrium
         if dT_tolerance is None:
@@ -441,7 +431,7 @@ class NNTesting():
         states = np.array(states)
         sumYs = states[:, 1:].sum(axis=1)
         atomic_array = utils.get_atomic_array(self.gas)
-        atomic_cons = self.W_atoms * ((states[:, 1:] / self.gas.molecular_weights) @ atomic_array.T)
+        atomic_cons = self.inference.W_atoms * ((states[:, 1:] / self.gas.molecular_weights) @ atomic_array.T)
 
         return {"states": states, "progvar": np.array(progvars), "clusters": np.array(clusters, dtype=int),
                 "sumYs": sumYs, "atomic_cons": atomic_cons, "tau_ign": tau_ign, "time_ann": time_ann}
@@ -491,7 +481,7 @@ class NNTesting():
                 states_cvode.append(state_cvode)
 
                 for spec in self.drift_species:
-                    k = self.spec_list_ref.index(spec)
+                    k = self.inference.spec_list_ref.index(spec)
                     drift = 100.0 * abs(Y_new[k] - Y_cvode[k]) / Y_cvode_start[k]
                     Y_drift[spec] = max(Y_drift[spec], float(drift))
 
@@ -638,7 +628,7 @@ class NNTesting():
         self.gas.TPX = T0, pressure, compo
 
         # Progress variable species mass fraction in the fresh gases
-        Yc_u = self.gas.Y[self.pv_ind].sum()
+        Yc_u = self.gas.Y[self.inference.pv_ind].sum()
 
         f = ct.FreeFlame(self.gas, initial_grid)
 
@@ -680,11 +670,11 @@ class NNTesting():
 
         self.gas.TPX = T_ox, pressure, compo_ox
         density_ox = self.gas.density
-        Yc_ox = self.gas.Y[self.pv_ind].sum()
+        Yc_ox = self.gas.Y[self.inference.pv_ind].sum()
 
         self.gas.TPX = T_fuel, pressure, compo_fuel
         density_fuel = self.gas.density
-        Yc_fuel = self.gas.Y[self.pv_ind].sum()
+        Yc_fuel = self.gas.Y[self.inference.pv_ind].sum()
 
         # Stream mass flow rates [kg/m2/s]
         vel = strain * width / 2.0
@@ -1198,7 +1188,7 @@ class NNTesting():
         else:
             grid = result["flame"].grid
             for spec in self.spec_to_plot:
-                k = self.spec_list_ref.index(spec)
+                k = self.inference.spec_list_ref.index(spec)
                 errors[f"L2_error_omega_{spec}"] = metrics.l2_error(grid, result["Omega_ann"][k], result["Omega_exact"][k], x_window)
 
         errors["ann_calls"] = result["ann_calls"]
@@ -1282,7 +1272,7 @@ class NNTesting():
 
         # 0D reactors: time evolutions
         if case_type.startswith("0D"):
-            plots.plot_0D_case(result, folder, self.spec_to_plot, self.spec_list_ref, self.remove_N2, self.loss_weighting_eps, self.drift_species)
+            plots.plot_0D_case(result, folder, self.spec_to_plot, self.inference.spec_list_ref, self.inference.remove_N2, self.loss_weighting_eps, self.drift_species)
 
             # Cluster of each step, with the ANN temperature before the step (steps until equilibrium)
             clusters = result["clusters"]
@@ -1293,7 +1283,7 @@ class NNTesting():
         else:
             grid = result["flame"].grid
             plots.plot_1D_reaction_rates(grid, result["Omega_exact"], result["Omega_ann"],
-                                         self.spec_to_plot, self.spec_list_ref, folder, x_window)
+                                         self.spec_to_plot, self.inference.spec_list_ref, folder, x_window)
             plots.plot_log_Omega(grid, result["Omega_norm_ref"], grid, result["Omega_norm_ann"], self.loss_weighting_eps,
                                  '$x$ [m]', folder + "/log10_Omega.png", x_window)
 
@@ -1313,7 +1303,7 @@ class NNTesting():
         [Pa], Yc_u [-] (scalar or n): unburnt progress variable species mass fraction, for progvar clustering."""
 
         inf = self.inference
-        cols = [self.spec_list_ref.index(spec) for spec in inf.spec_list_ANN]
+        cols = [inf.spec_list_ref.index(spec) for spec in inf.spec_list_ANN]
 
         Y_t_old = transforms.transform_species(states_old[:, 1:][:, cols], inf.spec_list_ANN, inf.log_transform_Y,
                                                inf.threshold, inf.lambda_bct, inf.log_excluded_species)
@@ -1456,7 +1446,7 @@ class NNTesting():
         """[T [K], transformed Y_k of the network species] (n, 1 + N_S) of states [T, Y_k of all species]
         (n, 1 + n_species), transformed as the network inputs."""
 
-        cols_ANN = [1 + self.spec_list_ref.index(spec) for spec in self.inference.spec_list_ANN]
+        cols_ANN = [1 + self.inference.spec_list_ref.index(spec) for spec in self.inference.spec_list_ANN]
         Y_t = transforms.transform_species(states[:, cols_ANN], self.inference.spec_list_ANN, self.inference.log_transform_X,
                                            self.inference.threshold, self.inference.lambda_bct, self.inference.log_excluded_species)
 
@@ -1519,11 +1509,11 @@ class NNTesting():
         dt = np.concatenate(dt) if inf.dt_var else None
 
         # All species of the mechanism
-        cols_ANN = [self.spec_list_ref.index(spec) for spec in inf.spec_list_ANN]
-        Y = np.zeros((len(T), self.nb_species_ref))
+        cols_ANN = [inf.spec_list_ref.index(spec) for spec in inf.spec_list_ANN]
+        Y = np.zeros((len(T), inf.nb_species_ref))
         Y[:, cols_ANN] = Y_ANN
-        if self.remove_N2:
-            Y[:, self.spec_list_ref.index("N2")] = np.maximum(1.0 - Y_ANN.sum(axis=1), 0.0)
+        if inf.remove_N2:
+            Y[:, inf.spec_list_ref.index("N2")] = np.maximum(1.0 - Y_ANN.sum(axis=1), 0.0)
         Y_ref = Y.copy()
         Y_ref[:, cols_ANN] = Y_ANN_ref
 
@@ -1651,8 +1641,8 @@ class NNTesting():
         self.gas.TPY = state[0], pressure, state[1:]
         self.gas.equilibrate('HP')
 
-        Yc_eq = self.gas.Y[self.pv_ind].sum()
-        Yc = state[1:][self.pv_ind].sum()
+        Yc_eq = self.gas.Y[self.inference.pv_ind].sum()
+        Yc = state[1:][self.inference.pv_ind].sum()
 
         denom = Yc_eq - Yc_u
         progvar = (Yc - Yc_u) / denom if denom > 1e-10 else 0.0

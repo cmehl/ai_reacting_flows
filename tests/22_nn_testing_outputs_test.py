@@ -216,7 +216,7 @@ def test_nn_testing_outputs(tmp_path):
     stats = test.evaluate_on_validation_set()
 
     assert len(stats) == test.inference.nb_clusters
-    assert stats[0]["mse_phys"].shape == (test.nb_species_ANN,)
+    assert stats[0]["mse_phys"].shape == (test.inference.nb_species_ANN,)
     assert os.path.isfile(os.path.join(output, "plots_validation", "cluster_0_errors.png"))
 
     # A priori check of the hybrid criteria on the validation states: one value per state, and the states at
