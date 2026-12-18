@@ -543,12 +543,7 @@ class NNTesting():
         """
 
         # Mixture composition: premixed fuel + air parameterized by phi
-        fuel_ox_ratio = (
-            self.gas.n_atoms(self.fuel, 'C')
-            + 0.25 * self.gas.n_atoms(self.fuel, 'H')
-            - 0.5 * self.gas.n_atoms(self.fuel, 'O')
-        )
-        compo = f"{self.fuel}:{phi}, O2:{fuel_ox_ratio}, N2:{fuel_ox_ratio * 0.79 / 0.21}"
+        compo = utils.fuel_air_composition(self.fuel, phi, self.gas)
 
         return self._run_0D_case(T0, pressure, dt, max_simulation_time, T_eq_tolerance, stability_factor, compo, reactor_type="ignition",
                                  cvode_initial_steps=cvode_initial_steps, dT_tolerance=dT_tolerance)
@@ -638,8 +633,7 @@ class NNTesting():
         loglevel = 0  # amount of diagnostic output (0 to 8)
 
         # Determining initial composition using phi
-        fuel_ox_ratio = self.gas.n_atoms(self.fuel,'C') + 0.25*self.gas.n_atoms(self.fuel,'H') - 0.5*self.gas.n_atoms(self.fuel,'O')
-        compo = f'{self.fuel}:{phi}, O2:{fuel_ox_ratio}, N2:{fuel_ox_ratio * 0.79 / 0.21}'
+        compo = utils.fuel_air_composition(self.fuel, phi, self.gas)
 
         self.gas.TPX = T0, pressure, compo
 

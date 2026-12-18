@@ -3,6 +3,8 @@ Test 12: composition and elements helpers of tools/utilities.py.
 
 Check:
 - Yk_from_phi_HC gives the same fuel/air mass fractions as Cantera, for fuels with C, H, O and N.
+- fuel_air_composition gives the same fuel/air mixture as Cantera (air of 21 % O2 and 79 % N2 in moles), also for
+  a fuel with O.
 - get_molar_mass_atomic_matrix keeps only the elements present in the species, and gives the
   same elements mass fractions as Cantera.
 - an error is raised for a mechanism with species made of other atoms than C, H, O, N (Ar, He),
@@ -34,6 +36,18 @@ def test_Yk_from_phi(fuel, mech):
 
     for spec in [fuel, "O2", "N2"]:
         assert np.isclose(compo[spec], gas[spec].Y[0], rtol=1.0e-4)
+
+
+@pytest.mark.parametrize("fuel, mech", [("H2", "mech_H2.yaml"), ("CH4", "mech_CH4_gri.yaml"), ("NH3", "mech_nh3_noArHe.yaml"),
+                                        ("CH3OH", "mech_CH4_gri.yaml")])
+def test_fuel_air_composition(fuel, mech):
+    gas = ct.Solution(os.path.join(mech_folder, mech))
+    gas.set_equivalence_ratio(0.8, fuel, {"O2": 0.21, "N2": 0.79})
+    X_cantera = gas.X
+
+    gas.TPX = 300.0, 101325.0, utils.fuel_air_composition(fuel, 0.8, gas)
+
+    assert np.allclose(gas.X, X_cantera, rtol=1.0e-10, atol=1.0e-14)
 
 
 @pytest.mark.parametrize("with_N2_chemistry, elements", [(True, ["H", "O", "N"]), (False, ["H", "O"])])

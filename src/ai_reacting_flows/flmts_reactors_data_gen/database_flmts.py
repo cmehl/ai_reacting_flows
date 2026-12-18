@@ -12,7 +12,7 @@ sns.set_style("darkgrid")
 
 from sklearn.model_selection import train_test_split
 
-from ai_reacting_flows.tools.utilities import get_elements_matrix, check_elements
+from ai_reacting_flows.tools.utilities import get_elements_matrix, check_elements, fuel_air_composition
 from ai_reacting_flows.tools.hfrd import hfrd_bounds, perturb_state, relax_state
 
 class DatabaseFlamelets(object):
@@ -195,10 +195,7 @@ class DatabaseFlamelets(object):
                 # Fuel/air mixture at the equivalence ratio phi
                 phi_ini = row['Phi']
                 print(f"[rank {self.rank}] T0={temperature_ini}; phi={phi_ini}")
-                fuel_ox_ratio = gas.n_atoms(species=self.fuel, element='C') \
-                                + 0.25 * gas.n_atoms(species=self.fuel, element='H') \
-                                - 0.5 * gas.n_atoms(species=self.fuel, element='O')
-                compo_ini = f'{self.fuel}:{phi_ini}, O2:{fuel_ox_ratio}, N2:{fuel_ox_ratio * 0.79 / 0.21}'
+                compo_ini = fuel_air_composition(self.fuel, phi_ini, gas)
             gas.TPX = temperature_ini, self.p, compo_ini
 
             nb_spec = len(gas.X)   # Number of species
@@ -465,10 +462,7 @@ class DatabaseFlamelets(object):
             print(f"[rank {self.rank}] T0={temperature_ini}; phi={phi_ini}")
 
             # Initial gas state
-            fuel_ox_ratio = gas.n_atoms(species=self.fuel, element='C') \
-                            + 0.25 * gas.n_atoms(species=self.fuel, element='H') \
-                            - 0.5 * gas.n_atoms(species=self.fuel, element='O')
-            compo_ini = f'{self.fuel}:{phi_ini}, O2:{fuel_ox_ratio}, N2:{fuel_ox_ratio * 0.79 / 0.21}'
+            compo_ini = fuel_air_composition(self.fuel, phi_ini, gas)
             gas.TPX = temperature_ini, self.p, compo_ini
 
             nb_spec = len(gas.X)   # Number of species

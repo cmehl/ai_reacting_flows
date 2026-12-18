@@ -81,6 +81,19 @@ def Phi_from_Yk_HC(n, m, Y_HC, Y_O2, Y_N2):
     return Phi
 
 # Function to compute composition from equivalence ratio
+def fuel_air_composition(fuel, phi, gas):
+    """Mole composition (Cantera string) of a fuel/air mixture at equivalence ratio phi [-].
+
+    Mixture: phi CxHyOz + s (O2 + 0.79/0.21 N2), with s = x + y/4 - z/2 the stoichiometric number of moles of O2
+    per mole of fuel (products CO2 and H2O). Atoms of the fuel taken from the Cantera Solution gas.
+    """
+
+    # Stoichiometric number of moles of O2 per mole of fuel
+    s = gas.n_atoms(fuel, "C") + 0.25 * gas.n_atoms(fuel, "H") - 0.5 * gas.n_atoms(fuel, "O")
+
+    return f"{fuel}:{phi}, O2:{s}, N2:{s * 0.79 / 0.21}"
+
+
 def Yk_from_phi_HC(fuel, phi, gas):
     """Mass fractions [-] of a fuel/air mixture at equivalence ratio phi [-].
 
@@ -274,8 +287,7 @@ def compute_adiabatic(fuel, mech_file, phi, T0, p, diffusion_model="Mix"):
     gas = ct.Solution(mech_file)
     
     # First flame equivalence ratio
-    fuel_ox_ratio = gas.n_atoms(fuel,'C') + 0.25*gas.n_atoms(fuel,'H') - 0.5*gas.n_atoms(fuel,'O')
-    reactants = fuel + ':{:3.2f}, O2:{:3.2f}, N2:{:3.2f}'.format(phi,fuel_ox_ratio,fuel_ox_ratio * 0.79/0.21) 
+    reactants = fuel_air_composition(fuel, phi, gas)
     
     
     # Flame object
@@ -325,8 +337,7 @@ def compute_0D_reactor(fuel, mech_file, phi, T0, p):
     gas = ct.Solution(mech_file)
 
     # Mixture composition
-    fuel_ox_ratio = gas.n_atoms(fuel,'C') + 0.25*gas.n_atoms(fuel,'H') - 0.5*gas.n_atoms(fuel,'O')
-    reactants = fuel + ':{:3.2f}, O2:{:3.2f}, N2:{:3.2f}'.format(phi,fuel_ox_ratio,fuel_ox_ratio * 0.79/0.21)
+    reactants = fuel_air_composition(fuel, phi, gas)
     gas.TPX = T0, p , reactants
     
     # Equilibrate the gas mixture
