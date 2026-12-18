@@ -1564,11 +1564,13 @@ reactions:
     Miller 1992
 - equation: HCOOH + M <=> CO + H2O + M  # Reaction 116
   type: three-body
+  duplicate: true
   rate-constant: {A: 2.09e+14, b: 0.0, Ea: 4.04e+04}
   note: |
     Saito 1984
 - equation: HCOOH + M <=> CO2 + H2 + M  # Reaction 117
   type: three-body
+  duplicate: true
   rate-constant: {A: 1.35e+15, b: 0.0, Ea: 6.06e+04}
   note: |
     Saito 1984
@@ -1577,10 +1579,12 @@ reactions:
   note: |
     Marinov 1998
 - equation: HCOOH + OH <=> CO + H2O + OH  # Reaction 119
+  duplicate: true
   rate-constant: {A: 1.85e+07, b: 1.5, Ea: -962.0}
   note: |
     Marinov 1998
 - equation: HCOOH + H <=> CO2 + H2 + H  # Reaction 120
+  duplicate: true
   rate-constant: {A: 4.24e+06, b: 2.1, Ea: 4868.0}
   note: |
     Marinov 1998
