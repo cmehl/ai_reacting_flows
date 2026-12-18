@@ -3,21 +3,46 @@ Plots of the tests of NNTesting (NN_testing.py): ANN compared to the reference (
 """
 
 import os
+import re
 import shutil
 
 import numpy as np
 import matplotlib.pyplot as plt
+import seaborn as sns
 from matplotlib.colors import LogNorm
 
 from ai_reacting_flows.tools.loss_weighting import OMEGA_FLOOR
 
-FONTSIZE = 14
+# Colors: reference (CVODE) in black, ANN in blue, equilibrium and thresholds in red (seaborn colorblind palette)
+COLOR_REF = "k"
+COLOR_ANN = sns.color_palette("colorblind")[0]
+COLOR_LIMIT = sns.color_palette("colorblind")[3]
 
 # Floor of T or Y_k before the logarithm of the changes per step (zero or negative ANN mass fractions)
 LOG_FLOOR = 1.0e-30
 
 # Changes per step of ln x plotted on a linear scale below this value, on a log scale above [-]
 LOG_CHANGE_LINTHRESH = 1.0e-8
+
+
+def set_paper_style():
+    """Seaborn style of the figures, for a scientific paper: white background with ticks inside, no top and right
+    axes, no legend frame, colorblind palette, PNG at 400 dpi.
+
+    Called by each plot function: other modules of the package set their own seaborn style when imported.
+    """
+
+    sns.set_theme(context="paper", style="ticks", palette="colorblind", font_scale=1.4,
+                  rc={"figure.figsize": (6.4, 4.8), "lines.linewidth": 2.0, "legend.frameon": False,
+                      "axes.spines.top": False, "axes.spines.right": False,
+                      "xtick.direction": "in", "ytick.direction": "in",
+                      "savefig.dpi": 400, "savefig.bbox": "tight"})
+
+
+def species_math(spec):
+    """Species name for math text, numbers as subscripts: H2O -> \\mathrm{H_{2}O}."""
+
+    return r"\mathrm{" + re.sub(r"(\d+)", r"_{\1}", spec) + "}"
 
 
 def new_folder(folder):
@@ -43,6 +68,8 @@ def plot_0D_case(result, folder, spec_to_plot, species_names, remove_N2, eps=Non
     species_names: names of the columns 1: of the states (all species of the mechanism).
     """
 
+    set_paper_style()
+
     time_vect = result["time_vect"]
     states_cvode = result["states_ref"]
     states_ann = result["states_ann"]
@@ -53,14 +80,14 @@ def plot_0D_case(result, folder, spec_to_plot, species_names, remove_N2, eps=Non
 
     # Temperature
     fig, ax = plt.subplots(1, 1)
-    ax.plot(time_vect, states_cvode[:,0], ls="--", color = "k", lw=2, label="CVODE")
-    ax.plot(time_vect, states_ann[:,0], ls="-", color = "b", lw=2, marker='x', label="NN")
-    ax.set_xlabel('$t$ $[ms]$', fontsize=FONTSIZE)
-    ax.set_ylabel('$T$ $[K]$', fontsize=FONTSIZE)
+    ax.plot(time_vect, states_cvode[:,0], ls="--", color=COLOR_REF, label="CVODE")
+    ax.plot(time_vect, states_ann[:,0], ls="-", color=COLOR_ANN, lw=1.5, marker="o", ms=3, label="ANN")
+    ax.set_xlabel('$t$ [ms]')
+    ax.set_ylabel('$T$ [K]')
     ax.legend()
     fig.tight_layout()
 
-    fig.savefig(folder +  "/Temperature.png", dpi=500)
+    fig.savefig(folder +  "/Temperature.png")
 
     # ANN states and times [ms] until the end of the stability steps (ANN alone after equilibrium)
     time_ann = time_vect
@@ -77,30 +104,30 @@ def plot_0D_case(result, folder, spec_to_plot, species_names, remove_N2, eps=Non
         states_cvode_all = np.concatenate([states_cvode, result["states_cvode_stability"]])
 
         fig, ax = plt.subplots(1, 1)
-        ax.plot(time_cvode, states_cvode_all[:,0], ls="--", color = "k", lw=2, label="CVODE")
-        ax.plot(time_ann, states_ann_all[:,0], ls="-", color = "b", lw=2, label="NN")
-        ax.axhline(result["T_eq"], ls=":", color="r", lw=1.5, label="Equilibrium (HP)")
+        ax.plot(time_cvode, states_cvode_all[:,0], ls="--", color=COLOR_REF, label="CVODE")
+        ax.plot(time_ann, states_ann_all[:,0], ls="-", color=COLOR_ANN, lw=1.5, label="ANN")
+        ax.axhline(result["T_eq"], ls=":", color=COLOR_LIMIT, lw=1.5, label="Equilibrium (HP)")
         ax.axvline(time_vect[-1], ls=":", color="grey", lw=1)
-        ax.set_xlabel('$t$ $[ms]$', fontsize=FONTSIZE)
-        ax.set_ylabel('$T$ $[K]$', fontsize=FONTSIZE)
+        ax.set_xlabel('$t$ [ms]')
+        ax.set_ylabel('$T$ [K]')
         ax.legend()
         fig.tight_layout()
 
-        fig.savefig(folder +  "/Temperature_stability.png", dpi=500)
+        fig.savefig(folder +  "/Temperature_stability.png")
 
         for spec in drift_species:
             j = species_names.index(spec) + 1
 
             fig, ax = plt.subplots(1, 1)
-            ax.plot(time_cvode, states_cvode_all[:,j], ls="--", color = "k", lw=2, label="CVODE")
-            ax.plot(time_ann, states_ann_all[:,j], ls="-", color = "b", lw=2, label="NN")
+            ax.plot(time_cvode, states_cvode_all[:,j], ls="--", color=COLOR_REF, label="CVODE")
+            ax.plot(time_ann, states_ann_all[:,j], ls="-", color=COLOR_ANN, lw=1.5, label="ANN")
             ax.axvline(time_vect[-1], ls=":", color="grey", lw=1)
-            ax.set_xlabel('$t$ $[ms]$', fontsize=FONTSIZE)
-            ax.set_ylabel(f'{spec} mass fraction $[-]$', fontsize=FONTSIZE)
+            ax.set_xlabel('$t$ [ms]')
+            ax.set_ylabel("$Y_{" + species_math(spec) + "}$ [-]")
             ax.legend()
             fig.tight_layout()
 
-            fig.savefig(folder + f"/Y{spec}_stability.png", dpi=500)
+            fig.savefig(folder + f"/Y{spec}_stability.png")
 
     # Changes per step of ln T and ln Y_k, in the subfolder log_changes
     log_changes_folder = folder + "/log_changes"
@@ -108,69 +135,69 @@ def plot_0D_case(result, folder, spec_to_plot, species_names, remove_N2, eps=Non
     plot_0D_log_changes(time_vect, states_cvode[:,0], time_ann, states_ann_all[:,0], '$T$', log_changes_folder + "/dlnT.png")
     for spec in spec_to_plot:
         j = species_names.index(spec) + 1
-        plot_0D_log_changes(time_vect, states_cvode[:,j], time_ann, states_ann_all[:,j], f'$Y_{{{spec}}}$', log_changes_folder + f"/dlnY{spec}.png")
+        plot_0D_log_changes(time_vect, states_cvode[:,j], time_ann, states_ann_all[:,j], "$Y_{" + species_math(spec) + "}$", log_changes_folder + f"/dlnY{spec}.png")
 
     # Norm Omega of the scaled increments of each step, plotted at t+dt
     plot_log_Omega(time_vect[1:], result["Omega_norm_ref"], time_ann[1:], result["Omega_norm_ann"], eps,
-                   '$t$ $[ms]$', folder + "/log10_Omega.png")
+                   '$t$ [ms]', folder + "/log10_Omega.png")
 
     # Mass fractions
     for spec in spec_to_plot:
         j = species_names.index(spec) + 1
 
         fig, ax = plt.subplots(1, 1)
-        ax.plot(time_vect, states_cvode[:,j], ls="--", color = "k", lw=2, label="CVODE")
-        ax.plot(time_vect, states_ann[:,j], ls="-", color = "b", lw=2, marker='x', label="NN")
-        ax.set_xlabel('$t$ $[ms]$', fontsize=FONTSIZE)
-        ax.set_ylabel(f'{spec} mass fraction $[-]$', fontsize=FONTSIZE)
+        ax.plot(time_vect, states_cvode[:,j], ls="--", color=COLOR_REF, label="CVODE")
+        ax.plot(time_vect, states_ann[:,j], ls="-", color=COLOR_ANN, lw=1.5, marker="o", ms=3, label="ANN")
+        ax.set_xlabel('$t$ [ms]')
+        ax.set_ylabel("$Y_{" + species_math(spec) + "}$ [-]")
         if spec=="N2" and remove_N2: #because N2 is often constant
             ax.set_ylim([states_cvode[0,j]*0.95, states_cvode[0,j]*1.05])
         ax.legend()
         fig.tight_layout()
 
-        fig.savefig(folder + f"/Y{spec}.png", dpi=500)
+        fig.savefig(folder + f"/Y{spec}.png")
 
     # Mass conservation
     fig2, ax2 = plt.subplots(1, 1)
-    ax2.plot(time_vect, sumYs, ls="-", color = "b", lw=2)
-    ax2.plot(time_vect, np.ones(len(time_vect)), ls="--", color = "k", lw=2)
-    ax2.plot(time_vect, np.ones(len(time_vect))+0.01, ls="--", color = "k", lw=2, alpha=0.5)
-    ax2.plot(time_vect, np.ones(len(time_vect))-0.01, ls="--", color = "k", lw=2, alpha=0.5)
-    ax2.set_xlabel('$t$ $[ms]$', fontsize=FONTSIZE)
-    ax2.set_ylabel(r'$\sum_{k} Y_k$ $[-]$', fontsize=FONTSIZE)
+    ax2.plot(time_vect, sumYs, ls="-", color=COLOR_ANN)
+    ax2.plot(time_vect, np.ones(len(time_vect)), ls="--", color=COLOR_REF)
+    ax2.plot(time_vect, np.ones(len(time_vect))+0.01, ls=":", color="grey")
+    ax2.plot(time_vect, np.ones(len(time_vect))-0.01, ls=":", color="grey")
+    ax2.set_xlabel('$t$ [ms]')
+    ax2.set_ylabel(r'$\sum_{k} Y_k$ [-]')
     ax2.set_ylim([0.95,1.05])
     fig2.tight_layout()
 
-    fig2.savefig(folder + "/SumYs.png", dpi=500)
+    fig2.savefig(folder + "/SumYs.png")
 
     # Atomic conservation
-    fig3, axs3 = plt.subplots(2, 2)
+    fig3, axs3 = plt.subplots(2, 2, figsize=(8.0, 6.0))
 
     ratio_scale_down = 0.9
     ratio_scale_up = 1.1
 
-    axs3[0,0].plot(time_vect, atomic_cons[:,0], lw=2, color="purple")
-    axs3[0,0].set_ylabel('$Y_C$ $[-]$', fontsize=FONTSIZE)
+    axs3[0,0].plot(time_vect, atomic_cons[:,0], color=COLOR_ANN)
+    axs3[0,0].set_ylabel('$Y_C$ [-]')
     axs3[0,0].set_ylim([atomic_cons[0,0]*ratio_scale_down,atomic_cons[0,0]*ratio_scale_up])
     axs3[0,0].xaxis.set_major_formatter(plt.NullFormatter())
 
-    axs3[0,1].plot(time_vect, atomic_cons[:,1], lw=2, color="purple")
-    axs3[0,1].set_ylabel('$Y_H$ $[-]$', fontsize=FONTSIZE)
+    axs3[0,1].plot(time_vect, atomic_cons[:,1], color=COLOR_ANN)
+    axs3[0,1].set_ylabel('$Y_H$ [-]')
     axs3[0,1].set_ylim([atomic_cons[0,1]*ratio_scale_down,atomic_cons[0,1]*ratio_scale_up])
     axs3[0,1].xaxis.set_major_formatter(plt.NullFormatter())
 
-    axs3[1,0].plot(time_vect, atomic_cons[:,2], lw=2, color="purple")
-    axs3[1,0].set_xlabel('$t$ $[ms]$', fontsize=FONTSIZE)
-    axs3[1,0].set_ylabel('$Y_O$ $[-]$', fontsize=FONTSIZE)
+    axs3[1,0].plot(time_vect, atomic_cons[:,2], color=COLOR_ANN)
+    axs3[1,0].set_xlabel('$t$ [ms]')
+    axs3[1,0].set_ylabel('$Y_O$ [-]')
     axs3[1,0].set_ylim([atomic_cons[0,2]*ratio_scale_down,atomic_cons[0,2]*ratio_scale_up])
 
-    axs3[1,1].plot(time_vect, atomic_cons[:,3], lw=2, color="purple")
-    axs3[1,1].set_xlabel('$t$ $[ms]$', fontsize=FONTSIZE)
-    axs3[1,1].set_ylabel('$Y_N$ $[-]$', fontsize=FONTSIZE)
+    axs3[1,1].plot(time_vect, atomic_cons[:,3], color=COLOR_ANN)
+    axs3[1,1].set_xlabel('$t$ [ms]')
+    axs3[1,1].set_ylabel('$Y_N$ [-]')
     axs3[1,1].set_ylim([atomic_cons[0,3]*ratio_scale_down,atomic_cons[0,3]*ratio_scale_up])
 
     fig3.tight_layout()
-    fig3.savefig(folder + "/AtomCons.png", dpi=500)
+    fig3.savefig(folder + "/AtomCons.png")
 
 
 def plot_0D_failed_temperature(failed_0D, nb_clusters, message, folder):
@@ -183,6 +210,8 @@ def plot_0D_failed_temperature(failed_0D, nb_clusters, message, folder):
     the frame.
     """
 
+    set_paper_style()
+
     T_ref = np.array(failed_0D["T_cvode"], dtype=float)
     T_ann = np.array(failed_0D["T_ann"], dtype=float)
 
@@ -193,15 +222,15 @@ def plot_0D_failed_temperature(failed_0D, nb_clusters, message, folder):
     new_folder(folder)
 
     fig, ax = plt.subplots(1, 1)
-    ax.plot(time_ref, T_ref, ls="--", color="k", lw=2, label="CVODE")
-    ax.plot(time_ann, T_ann, ls="-", color="b", lw=2, marker="x", label="NN")
-    ax.plot(time_ann[-1], T_ann[-1], marker="X", ms=12, color="r", ls="none", label="Last NN state")
+    ax.plot(time_ref, T_ref, ls="--", color=COLOR_REF, label="CVODE")
+    ax.plot(time_ann, T_ann, ls="-", color=COLOR_ANN, lw=1.5, marker="o", ms=3, label="ANN")
+    ax.plot(time_ann[-1], T_ann[-1], marker="X", ms=10, color=COLOR_LIMIT, ls="none", label="Last ANN state")
 
     margin = max(0.2 * (T_ref.max() - T_ref.min()), 50.0)
     ax.set_ylim(T_ref.min() - margin, T_ref.max() + margin)
 
-    ax.set_xlabel('$t$ $[ms]$', fontsize=FONTSIZE)
-    ax.set_ylabel('$T$ $[K]$', fontsize=FONTSIZE)
+    ax.set_xlabel('$t$ [ms]')
+    ax.set_ylabel('$T$ [K]')
     ax.set_title(message[:120], fontsize=8)
     ax.legend()
 
@@ -212,13 +241,13 @@ def plot_0D_failed_temperature(failed_0D, nb_clusters, message, folder):
     ax_c.set_yticks(range(-2, nb_clusters))
     ax_c.set_yticklabels(["CVODE", "none"] + [str(i) for i in range(nb_clusters)])
     ax_c.set_ylim(-2.5, nb_clusters - 0.5)
-    ax_c.set_ylabel("Cluster", fontsize=FONTSIZE, color="grey")
+    ax_c.set_ylabel("Cluster", color="grey")
     ax_c.tick_params(axis="y", colors="grey")
-    ax_c.grid(False)
+    ax_c.spines["right"].set_visible(True)
 
     fig.tight_layout()
 
-    fig.savefig(folder + "/Temperature_failed.png", dpi=500)
+    fig.savefig(folder + "/Temperature_failed.png")
 
 
 def plot_1D_reaction_rates(grid, Omega_exact, Omega_ann, spec_to_plot, species_names, folder, x_window=None):
@@ -228,22 +257,24 @@ def plot_1D_reaction_rates(grid, Omega_exact, Omega_ann, spec_to_plot, species_n
     x_window: optional [x_min, x_max] [m] of the plots, full grid if None.
     """
 
+    set_paper_style()
+
     new_folder(folder)
 
     for spec in spec_to_plot:
         k = species_names.index(spec)
 
         fig, ax = plt.subplots(1, 1)
-        ax.plot(grid, Omega_exact[k,:], ls="-", color = "b", lw=2, label="Exact")
-        ax.plot(grid, Omega_ann[k,:], ls="--", color = "purple", lw=2, label="Neural network")
+        ax.plot(grid, Omega_exact[k,:], ls="--", color=COLOR_REF, label="CVODE")
+        ax.plot(grid, Omega_ann[k,:], ls="-", color=COLOR_ANN, lw=1.5, label="ANN")
         ax.set_xlabel('$x$ [m]')
-        ax.set_ylabel(f'{spec} Reaction rate')
+        ax.set_ylabel(r"$\dot{\omega}_{" + species_math(spec) + "}$ [1/s]")
         if x_window is not None:
             ax.set_xlim(x_window)
         ax.legend()
         fig.tight_layout()
 
-        fig.savefig(folder + f"/Y{spec}.png", dpi=700)
+        fig.savefig(folder + f"/Y{spec}.png")
 
 
 def plot_0D_log_changes(time_cvode, x_cvode, time_ann, x_ann, label, file_name):
@@ -255,21 +286,23 @@ def plot_0D_log_changes(time_cvode, x_cvode, time_ann, x_ann, label, file_name):
     of the stability steps if the ANN is longer).
     """
 
+    set_paper_style()
+
     dlnx_cvode = np.diff(np.log(np.maximum(x_cvode, LOG_FLOOR)))
     dlnx_ann = np.diff(np.log(np.maximum(x_ann, LOG_FLOOR)))
 
     fig, ax = plt.subplots(1, 1)
-    ax.plot(time_cvode[1:], dlnx_cvode, ls="--", color = "k", lw=2, label="CVODE")
-    ax.plot(time_ann[1:], dlnx_ann, ls="-", color = "b", lw=1.5, label="NN")
+    ax.plot(time_cvode[1:], dlnx_cvode, ls="--", color=COLOR_REF, label="CVODE")
+    ax.plot(time_ann[1:], dlnx_ann, ls="-", color=COLOR_ANN, lw=1.5, label="ANN")
     ax.axhline(0.0, ls="-", color="grey", lw=0.5)
     ax.axvline(time_cvode[-1], ls=":", color="grey", lw=1)
     ax.set_yscale("symlog", linthresh=LOG_CHANGE_LINTHRESH)
-    ax.set_xlabel('$t$ $[ms]$', fontsize=FONTSIZE)
-    ax.set_ylabel(r'$\Delta \ln$ ' + label + ' per step $[-]$', fontsize=FONTSIZE)
+    ax.set_xlabel('$t$ [ms]')
+    ax.set_ylabel(r'$\Delta \ln$ ' + label + ' per step [-]')
     ax.legend()
     fig.tight_layout()
 
-    fig.savefig(file_name, dpi=500)
+    fig.savefig(file_name)
 
 
 def plot_log_Omega(x_ref, Omega_ref, x_ann, Omega_ann, eps, xlabel, file_name, x_window=None):
@@ -278,22 +311,24 @@ def plot_log_Omega(x_ref, Omega_ref, x_ann, Omega_ann, eps, xlabel, file_name, x
     eps [-]: floor of the loss weights of the model, drawn as a horizontal line (None: not drawn). Omega = 0 is
     plotted at OMEGA_FLOOR. x_window: optional [x_min, x_max]."""
 
+    set_paper_style()
+
     fig, ax = plt.subplots()
-    ax.plot(x_ref, np.log10(np.maximum(Omega_ref, OMEGA_FLOOR)), ls="--", color="k", lw=2, label="CVODE")
-    ax.plot(x_ann, np.log10(np.maximum(Omega_ann, OMEGA_FLOOR)), ls="-", color="b", lw=1.5, label="NN")
+    ax.plot(x_ref, np.log10(np.maximum(Omega_ref, OMEGA_FLOOR)), ls="--", color=COLOR_REF, label="CVODE")
+    ax.plot(x_ann, np.log10(np.maximum(Omega_ann, OMEGA_FLOOR)), ls="-", color=COLOR_ANN, lw=1.5, label="ANN")
 
     # Floor of the loss weights
     if eps is not None:
-        ax.axhline(np.log10(eps), ls=":", color="r", lw=1.5, label=r"$\varepsilon$")
+        ax.axhline(np.log10(eps), ls=":", color=COLOR_LIMIT, lw=1.5, label=r"$\varepsilon$")
 
     if x_window is not None:
         ax.set_xlim(x_window)
-    ax.set_xlabel(xlabel, fontsize=FONTSIZE)
-    ax.set_ylabel(r"$\log_{10}\,\Omega$ $[-]$", fontsize=FONTSIZE)
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(r"$\log_{10}\,\Omega$ [-]")
     ax.legend()
     fig.tight_layout()
 
-    fig.savefig(file_name, dpi=500)
+    fig.savefig(file_name)
     plt.close(fig)
 
 
@@ -302,27 +337,29 @@ def plot_clusters(x, clusters, T, nb_clusters, xlabel, file_name, x_window=None)
     with the temperature T [K] on a second axis. Cluster -1: no chemistry (1D points below T_threshold, inactive
     states), -2: chemistry by CVODE (cvode_initial_steps, hybrid fallback). x_window: optional [x_min, x_max]."""
 
+    set_paper_style()
+
     fig, ax = plt.subplots()
-    ax.plot(x, clusters, ls="none", marker="o", ms=3, color="b")
+    ax.plot(x, clusters, ls="none", marker="o", ms=3, color=COLOR_ANN)
 
     # One tick per value: CVODE, no chemistry, then the clusters
     ax.set_yticks(range(-2, nb_clusters))
     ax.set_yticklabels(["CVODE", "none"] + [str(i) for i in range(nb_clusters)])
     ax.set_ylim(-2.5, nb_clusters - 0.5)
-    ax.set_ylabel("Cluster", fontsize=FONTSIZE)
-    ax.set_xlabel(xlabel, fontsize=FONTSIZE)
+    ax.set_ylabel("Cluster")
+    ax.set_xlabel(xlabel)
 
     # Temperature, for context
     ax_T = ax.twinx()
     ax_T.plot(x, T, color="grey", lw=1)
-    ax_T.set_ylabel("$T$ $[K]$", fontsize=FONTSIZE, color="grey")
-    ax_T.grid(False)
+    ax_T.set_ylabel("$T$ [K]", color="grey")
+    ax_T.spines["right"].set_visible(True)
 
     if x_window is not None:
         ax.set_xlim(x_window)
     fig.tight_layout()
 
-    fig.savefig(file_name, dpi=500)
+    fig.savefig(file_name)
     plt.close(fig)
 
 
@@ -331,6 +368,8 @@ def plot_validation_errors(diff, i_cluster, folder, max_points_scatter=50000):
 
     Points are randomly subsampled to max_points_scatter if larger.
     """
+
+    set_paper_style()
 
     # Subsample if needed
     n_pts = diff.shape[0]
@@ -348,7 +387,7 @@ def plot_validation_errors(diff, i_cluster, folder, max_points_scatter=50000):
     ax.set_title(f"Cluster {i_cluster} validation errors")
     fig.tight_layout()
 
-    fig.savefig(os.path.join(folder, f"cluster_{i_cluster}_errors.png"), dpi=400)
+    fig.savefig(os.path.join(folder, f"cluster_{i_cluster}_errors.png"))
     plt.close(fig)
 
 
@@ -360,6 +399,8 @@ def plot_hybrid_criterion(E, proxy, T, tol, proxy_label, file_name, folder, max_
     would compute with CVODE), None for no line. Points are randomly subsampled to max_points_scatter.
     """
 
+    set_paper_style()
+
     # Subsample if needed
     idx = np.arange(len(E))
     if len(E) > max_points_scatter:
@@ -367,17 +408,17 @@ def plot_hybrid_criterion(E, proxy, T, tol, proxy_label, file_name, folder, max_
 
     fig, ax = plt.subplots()
     sc = ax.scatter(E[idx], proxy[idx], c=T[idx], s=2, cmap="plasma")
-    fig.colorbar(sc, ax=ax, label="T [K]")
+    fig.colorbar(sc, ax=ax, label="$T$ [K]")
 
     if tol is not None:
-        ax.axhline(tol, color="r", linestyle="--")
+        ax.axhline(tol, color=COLOR_LIMIT, linestyle="--")
         ax.text(0.98, 0.98, f"tol = {tol:.1e}: {100.0 * np.mean(proxy > tol):.1f} % of states with CVODE",
-                transform=ax.transAxes, ha="right", va="top", color="r")
+                transform=ax.transAxes, ha="right", va="top", color=COLOR_LIMIT)
 
     ax.set_xlabel(r"Mean normalized error of the step $E$ [-]")
     ax.set_ylabel(proxy_label)
     fig.tight_layout()
-    fig.savefig(os.path.join(folder, file_name), dpi=200)
+    fig.savefig(os.path.join(folder, file_name))
     plt.close(fig)
 
 
@@ -390,26 +431,28 @@ def plot_simulation_errors_by_dt(table, by_dt, case_type, folder):
     table: one row per simulation (columns dt and E_sim); by_dt: E_mean and E_std indexed by dt.
     """
 
+    set_paper_style()
+
     dts = by_dt.index.to_numpy()
 
     fig, axs = plt.subplots(1, 2, figsize=(10, 4))
 
     # Mean and standard deviation per dt
-    axs[0].errorbar(dts, by_dt["E_mean"], yerr=by_dt["E_std"], color="b", lw=2, marker="o", capsize=4)
+    axs[0].errorbar(dts, by_dt["E_mean"], yerr=by_dt["E_std"], color=COLOR_ANN, marker="o", capsize=4)
     axs[0].set_xscale("log")
-    axs[0].set_xlabel(r'$\Delta t$ $[s]$', fontsize=FONTSIZE)
-    axs[0].set_ylabel(r'$E(\Delta t)$ $[-]$', fontsize=FONTSIZE)
+    axs[0].set_xlabel(r'$\Delta t$ [s]')
+    axs[0].set_ylabel(r'$E(\Delta t)$ [-]')
 
     # Distribution of the simulation errors per dt
     errors_per_dt = [table.loc[table["dt"] == dt, "E_sim"].to_numpy() for dt in dts]
     axs[1].boxplot(errors_per_dt, tick_labels=[f"{dt:.1e}" for dt in dts])
-    axs[1].set_xlabel(r'$\Delta t$ $[s]$', fontsize=FONTSIZE)
-    axs[1].set_ylabel(r'$E_i$ $[-]$', fontsize=FONTSIZE)
+    axs[1].set_xlabel(r'$\Delta t$ [s]')
+    axs[1].set_ylabel(r'$E_i$ [-]')
 
     fig.suptitle(case_type)
     fig.tight_layout()
 
-    fig.savefig(os.path.join(folder, f"simulation_errors_{case_type}_by_dt.png"), dpi=400)
+    fig.savefig(os.path.join(folder, f"simulation_errors_{case_type}_by_dt.png"))
     plt.close(fig)
 
 
@@ -419,6 +462,8 @@ def plot_errors_per_variable(by_dt, variables, case_type, folder):
 
     by_dt: indexed by dt, with the columns of variables (E_T, E_<species>).
     """
+
+    set_paper_style()
 
     dts = by_dt.index.to_numpy()
     positions = np.arange(len(variables))
@@ -430,12 +475,12 @@ def plot_errors_per_variable(by_dt, variables, case_type, folder):
         ax.bar(positions + i * width, by_dt.loc[dt, variables], width, label=rf'$\Delta t$ = {dt:.1e} s')
 
     ax.set_xticks(positions + 0.5 * (len(dts) - 1) * width, [var.removeprefix("E_") for var in variables], rotation=90)
-    ax.set_ylabel(r'$E_{variable}$ $[-]$', fontsize=FONTSIZE)
+    ax.set_ylabel(r'$E_{variable}$ [-]')
     ax.set_title(case_type)
     ax.legend()
     fig.tight_layout()
 
-    fig.savefig(os.path.join(folder, f"simulation_errors_{case_type}_by_variable.png"), dpi=400)
+    fig.savefig(os.path.join(folder, f"simulation_errors_{case_type}_by_variable.png"))
     plt.close(fig)
 
 
@@ -445,6 +490,8 @@ def plot_errors_T_phi(table, failed, case_type, folder):
 
     table: one row per case that ran (columns T0, phi, dt and E_sim); failed: failed cases, each with its "params".
     """
+
+    set_paper_style()
 
     dts = np.unique(np.concatenate([table["dt"].to_numpy(), [case["params"]["dt"] for case in failed]]))
     norm = LogNorm(vmin=table["E_sim"].min(), vmax=table["E_sim"].max())
@@ -464,12 +511,12 @@ def plot_errors_T_phi(table, failed, case_type, folder):
                        marker="x", color="k", s=50, label="failed")
             ax.legend()
 
-        ax.set_xlabel(r'$T_0$ $[K]$', fontsize=FONTSIZE)
-        ax.set_ylabel(r'$\phi$ $[-]$', fontsize=FONTSIZE)
+        ax.set_xlabel(r'$T_0$ [K]')
+        ax.set_ylabel(r'$\phi$ [-]')
         ax.set_title(rf'$\Delta t$ = {dt:.1e} s')
 
-    fig.colorbar(points, ax=axs[0].tolist(), label=r'$E_i$ $[-]$')
+    fig.colorbar(points, ax=axs[0].tolist(), label=r'$E_i$ [-]')
     fig.suptitle(case_type)
 
-    fig.savefig(os.path.join(folder, f"simulation_errors_{case_type}_T_phi.png"), dpi=400)
+    fig.savefig(os.path.join(folder, f"simulation_errors_{case_type}_T_phi.png"))
     plt.close(fig)

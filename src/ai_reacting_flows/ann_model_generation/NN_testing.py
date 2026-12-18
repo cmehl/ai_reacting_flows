@@ -1365,7 +1365,7 @@ class NNTesting():
             # Cluster of each step, with the ANN temperature before the step (steps until equilibrium)
             clusters = result["clusters"]
             plots.plot_clusters(result["time_vect"][:len(clusters)], clusters, result["states_ann"][:len(clusters), 0],
-                                self.inference.nb_clusters, '$t$ $[ms]$', folder + "/clusters.png")
+                                self.inference.nb_clusters, '$t$ [ms]', folder + "/clusters.png")
 
         # 1D flames: reaction rates along the flame
         else:
