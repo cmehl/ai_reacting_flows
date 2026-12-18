@@ -167,6 +167,12 @@ class NNTesting():
         # Chemistry (maybe an information to get from model folder ?)
         self.spec_to_plot = testing_parameters["spec_to_plot"]
 
+        # Species whose drift after equilibrium is given in the 0D cases (optional, see _run_0D_case)
+        self.drift_species = testing_parameters.get("drift_species", [])
+        unknown = [spec for spec in self.drift_species if spec not in self.spec_list_ref]
+        if len(unknown) > 0:
+            raise ValueError(f"drift_species {unknown} not in the mechanism (unquoted NO is read as false by YAML)")
+
         # Floor eps [-] of the loss weights of the model (None if trained without weights), drawn on the plots of Omega
         with open(os.path.join(self.models_folder, "networks_params.yaml"), "r") as file:
             learning = yaml.safe_load(file)["learning"]
@@ -234,7 +240,10 @@ class NNTesting():
             temperature of the initial mixture. The ANN is run for the same number of steps.
         stability_factor : float
             After these steps, the ANN alone (no CVODE fallback) is continued for stability_factor times
-            as many steps, to check that it stays at equilibrium (drift of T). 0 to skip.
+            as many steps, to check that it stays at equilibrium (drift of T). 0 to skip. CVODE is continued too
+            (states_cvode_stability, reference of the stability plots), and the drift of each species of drift_species
+            is the largest difference ANN - CVODE over the stability steps, in % of its CVODE mass fraction at the end
+            of the simulation (Y_drift).
         gas_init_compo : str
             Cantera composition string used for the initial state (e.g. fuel+air
             for ignition, or pure fuel for pyrolysis).
@@ -449,14 +458,19 @@ class NNTesting():
         # ANN equilibrium (last temperature)
         Teq_ann = T_new
 
-        # Stability after equilibrium: ANN alone continued, drift of T [K] from Teq_ann.
+        # Stability after equilibrium: ANN alone and CVODE continued, drift of T [K] from Teq_ann, and drift [%] of the
+        # species of drift_species against CVODE (slow species such as NO still change after T is at equilibrium).
         # A failure of a stability step (e.g. diverging ANN) stops them: the case is unstable (stability_error), its
-        # drift is None and its errors until equilibrium are kept
-        T_drift, states_stability, stability_error = None, None, None
+        # drifts are None and its errors until equilibrium are kept
+        T_drift, states_stability, states_cvode_stability, stability_error = None, None, None, None
+        Y_drift = {spec: None for spec in self.drift_species}
         nb_ite_stability = int(round(stability_factor * nb_ite))
         if nb_ite_stability > 0:
             T_drift = 0.0
+            Y_drift = {spec: 0.0 for spec in self.drift_species}
+            state_cvode = state_ref[-1]
             states_stability = []
+            states_cvode_stability = []
             try:
                 for _ in range(nb_ite_stability):
 
@@ -476,13 +490,25 @@ class NNTesting():
 
                     states_stability.append(state)
                     T_drift = max(T_drift, float(abs(T_new - Teq_ann)))
+
+                    # CVODE continued: reference of the stability plots and of the drift of the species of drift_species
+                    T_cvode, Y_cvode = self.advance_state_CVODE(state_cvode[0], state_cvode[1:], pressure, dt)
+                    state_cvode = np.append(T_cvode, Y_cvode)
+                    states_cvode_stability.append(state_cvode)
+
+                    for spec in self.drift_species:
+                        k = 1 + self.spec_list_ref.index(spec)
+                        drift = 100.0 * abs(state[k] - state_cvode[k]) / state_ref[-1, k]
+                        Y_drift[spec] = max(Y_drift[spec], float(drift))
             except Exception as error:
                 stability_error = one_line_message(error)
                 T_drift = None
+                Y_drift = {spec: None for spec in self.drift_species}
 
             # Failure at the first stability step: no stability state
             if len(states_stability) == 0:
                 states_stability = None
+                states_cvode_stability = None
 
         # Norm Omega of the scaled increments of each step (see tools/loss_weighting.py): CVODE, and ANN until the end
         # of the stability steps
@@ -511,8 +537,10 @@ class NNTesting():
             "time_ann": time_ann,
             "clusters": np.array(clusters),
             "T_drift": T_drift,
+            "Y_drift": Y_drift,
             "stability_error": stability_error,
             "states_stability": None if states_stability is None else np.array(states_stability),
+            "states_cvode_stability": None if states_cvode_stability is None else np.array(states_cvode_stability),
             "Omega_norm_ref": Omega_norm_ref,
             "Omega_norm_ann": Omega_norm_ann,
         }
@@ -1209,8 +1237,8 @@ class NNTesting():
 
         0D: simulation error E_sim [-] and its contributions E_<variable> (see _simulation_errors) over all the
         time steps, i.e. until CVODE equilibrium (equilibrium_steps, equilibrium_reached), error on the final temperature [%], ignition delays [s]
-        (time at which T exceeds T0 + 200 K) and their error [%] (ignition only), drift after equilibrium (T_drift [K],
-        see _run_0D_case, None if not run).
+        (time at which T exceeds T0 + 200 K) and their error [%] (ignition only), drifts after equilibrium (T_drift [K],
+        Y_drift_<species>_percent [%] of the species of drift_species, see _run_0D_case, None if not run).
         1D: a priori error E_sim [-], normalized as for 0D, on the states after one step dt from each grid
         point in x_window (mean over the points instead of the time steps), L2 error of the reaction
         rates of spec_to_plot over x_window (see NN_testing_metrics.l2_error), numbers of ANN and CVODE calls.
@@ -1241,6 +1269,8 @@ class NNTesting():
 
             # Stability after equilibrium (None if not run)
             errors["T_drift"] = result["T_drift"]
+            for spec, drift in result["Y_drift"].items():
+                errors[f"Y_drift_{spec}_percent"] = drift
 
         # 1D flames
         else:
@@ -1330,7 +1360,7 @@ class NNTesting():
 
         # 0D reactors: time evolutions
         if case_type.startswith("0D"):
-            plots.plot_0D_case(result, folder, self.spec_to_plot, self.spec_list_ref, self.remove_N2, self.loss_weighting_eps)
+            plots.plot_0D_case(result, folder, self.spec_to_plot, self.spec_list_ref, self.remove_N2, self.loss_weighting_eps, self.drift_species)
 
             # Cluster of each step, with the ANN temperature before the step (steps until equilibrium)
             clusters = result["clusters"]

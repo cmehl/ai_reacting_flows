@@ -28,13 +28,14 @@ def new_folder(folder):
     os.makedirs(folder)
 
 
-def plot_0D_case(result, folder, spec_to_plot, species_names, remove_N2, eps=None):
+def plot_0D_case(result, folder, spec_to_plot, species_names, remove_N2, eps=None, drift_species=()):
     """Plots of a 0D reactor case (result of NNTesting._run_0D_case) in folder.
 
     Temperature [K] and mass fractions [-] of spec_to_plot versus time [ms] for CVODE and ANN,
     sum of the ANN mass fractions, and ANN element mass fractions (C, H, O, N).
-    If the stability steps were run (stability_factor > 0), temperature [K] until their end, with the
-    HP equilibrium temperature of the initial mixture.
+    If the stability steps were run (stability_factor > 0), temperature [K] until their end, ANN and CVODE continued,
+    with the HP equilibrium temperature of the initial mixture (Temperature_stability.png), and the same for the mass
+    fractions [-] of drift_species (Y<species>_stability.png).
     Changes per step ln T(t+dt) - ln T(t) and ln Y_k(t+dt) - ln Y_k(t) of spec_to_plot [-], until the end
     of the stability steps for the ANN, in the subfolder log_changes (see plot_0D_log_changes).
     log10 of the norm Omega of the scaled increments of each step, CVODE and ANN (log10_Omega.png, see plot_log_Omega),
@@ -70,10 +71,13 @@ def plot_0D_case(result, folder, spec_to_plot, species_names, remove_N2, eps=Non
         time_ann = np.concatenate([time_vect, time_stability])
         states_ann_all = np.concatenate([states_ann, result["states_stability"]])
 
-    # Temperature until the end of the stability steps
+    # Temperature and mass fractions of drift_species until the end of the stability steps, CVODE continued
     if result["states_stability"] is not None:
+        time_cvode = np.concatenate([time_vect, time_stability[:len(result["states_cvode_stability"])]])
+        states_cvode_all = np.concatenate([states_cvode, result["states_cvode_stability"]])
+
         fig, ax = plt.subplots(1, 1)
-        ax.plot(time_vect, states_cvode[:,0], ls="--", color = "k", lw=2, label="CVODE")
+        ax.plot(time_cvode, states_cvode_all[:,0], ls="--", color = "k", lw=2, label="CVODE")
         ax.plot(time_ann, states_ann_all[:,0], ls="-", color = "b", lw=2, label="NN")
         ax.axhline(result["T_eq"], ls=":", color="r", lw=1.5, label="Equilibrium (HP)")
         ax.axvline(time_vect[-1], ls=":", color="grey", lw=1)
@@ -83,6 +87,20 @@ def plot_0D_case(result, folder, spec_to_plot, species_names, remove_N2, eps=Non
         fig.tight_layout()
 
         fig.savefig(folder +  "/Temperature_stability.png", dpi=500)
+
+        for spec in drift_species:
+            j = species_names.index(spec) + 1
+
+            fig, ax = plt.subplots(1, 1)
+            ax.plot(time_cvode, states_cvode_all[:,j], ls="--", color = "k", lw=2, label="CVODE")
+            ax.plot(time_ann, states_ann_all[:,j], ls="-", color = "b", lw=2, label="NN")
+            ax.axvline(time_vect[-1], ls=":", color="grey", lw=1)
+            ax.set_xlabel('$t$ $[ms]$', fontsize=FONTSIZE)
+            ax.set_ylabel(f'{spec} mass fraction $[-]$', fontsize=FONTSIZE)
+            ax.legend()
+            fig.tight_layout()
+
+            fig.savefig(folder + f"/Y{spec}_stability.png", dpi=500)
 
     # Changes per step of ln T and ln Y_k, in the subfolder log_changes
     log_changes_folder = folder + "/log_changes"
