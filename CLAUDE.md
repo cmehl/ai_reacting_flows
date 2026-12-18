@@ -44,7 +44,7 @@ Each step copies its input YAML into its output folder to document the run.
   `NN_inference.py` (`NNInference`: ANN chemistry step on a batch of states, shared by `NNTesting` and the stochastic
   reactors; `network_step` returns the intermediate values of the step), `nnice_export.py` (`nnice_model.h5`: networks,
   scalers, transforms, clustering and reference values for NNICE, written at the end of training; format described in
-  its docstring: update it with the file), `NN_testing.py` (`NNTesting`: runs the reference/ANN test cases), `NN_testing_metrics.py` (error metrics), `seed_study.py` (summary of the tests of a seed study, runs `RUNS/seed_<s>/` of `scripts/H2_0D_1D_BENCH/ann_training_multi_gpu.sh`),
+  its docstring: update it with the file), `NN_testing.py` (`NNTesting`: runs the reference/ANN test cases), `NN_testing_metrics.py` (error metrics), `seed_study.py` (summary of the tests of a seed study, runs `RUNS/seed_<s>/` of `scripts/H2_0D_1D_BENCH/ann_training_multi_gpu.sh` or `ann_training_multi_cpu.sh`),
   `NN_testing_plots.py` (plots of the tests).
 - `tools/`: `utilities.py` (phi <-> Y_k, element/atomic matrices from Cantera, adiabatic flame, 0D reactor, `PRINT`),
   `transforms.py` (log/Box-Cox transforms, scaling, network output to Y_k, k-means features: shared by
@@ -53,7 +53,7 @@ Each step copies its input YAML into its output folder to document the run.
 
 ## Other folders
 
-- `scripts/<CASE>/`: one folder per case (H2_IGN_KERNEL, H2_IGN_KERNEL_PER_SPECIES, H2_IGN_KERNEL_ROLLOUT, H2_IGN_KERNEL_RESIDENCE_TIME, H2_IGN_KERNEL_MULTI_DT, H2_IGN_KERNEL_WEIGHTED_LOSS, H2_IGN_KERNEL_UNCERTAINTY, H2_0D_1D_BENCH, NH3_0D_1D_BENCH, NH3_0D_REACTORS, NH3_PYRO_MULTI_DT, H2_MERGING_EXAMPLE),
+- `scripts/<CASE>/`: one folder per case (H2_IGN_KERNEL, H2_IGN_KERNEL_PER_SPECIES, H2_IGN_KERNEL_ROLLOUT, H2_IGN_KERNEL_RESIDENCE_TIME, H2_IGN_KERNEL_MULTI_DT, H2_IGN_KERNEL_WEIGHTED_LOSS, H2_IGN_KERNEL_UNCERTAINTY, H2_0D_1D_BENCH, NH3_0D_1D_BENCH, C2H5OH_0D_1D_BENCH, NC7H16_0D_1D_BENCH, NH3_0D_REACTORS, NH3_PYRO_MULTI_DT, H2_MERGING_EXAMPLE),
   each with the YAML inputs and thin launcher scripts (`generate_stoch_dtb.py`, `dtb_processing.py`,
   `ann_model_learning.py`, `ann_model_testing.py`). Launch from inside the case folder, e.g.
   `mpirun -n X python generate_stoch_dtb.py`. Results are written there (git-ignored).

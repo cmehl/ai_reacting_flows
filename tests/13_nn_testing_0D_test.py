@@ -12,7 +12,8 @@ Check:
   equilibrium temperature, with the same number of ANN steps.
 - the cluster of each step is recorded (-2 for CVODE steps of the hybrid mode, with the criterion on the
   sum of mass fractions or on the element mass fractions), and the ANN can be
-  continued after equilibrium (drift of T).
+  continued after equilibrium (drift of T), with CVODE continued; with drift_species, the drift of each species is the largest difference
+  ANN - CVODE continued over the stability steps, in % of its final CVODE mass fraction; unknown species are refused.
 - with dT_tolerance, the 0D case stops later, when the CVODE temperature changes by less than dT_tolerance per step.
 - with cvode_initial_steps, the first steps are done by CVODE (cluster -2, same states as the reference) and the
   ANN does the other ones; the ANN warm-up on the initial mixture does not apply the element correction.
@@ -21,6 +22,7 @@ Independent of the other tests.
 """
 import os
 import numpy as np
+import pytest
 import cantera as ct
 from ai_reacting_flows.ann_model_generation.NN_manager import NN_manager
 from ai_reacting_flows.ann_model_generation.NN_testing import NNTesting
@@ -73,8 +75,9 @@ def test_nn_testing_0D(tmp_path):
     clusters = []
     attribute_cluster = test.attribute_cluster
     def spy(state, dt, progvar):
-        attribute_cluster(state, dt, progvar)
-        clusters.append(test.cluster)
+        cluster = attribute_cluster(state, dt, progvar)
+        clusters.append(cluster)
+        return cluster
     test.attribute_cluster = spy
 
     result = test.run_0D_ignition_case(phi=0.6, T0=1200.0, pressure=pressure, dt=dt, max_simulation_time=64 * dt)
@@ -109,11 +112,35 @@ def test_nn_testing_0D(tmp_path):
     assert len(T_ref_rest) > len(T_ref)
     assert abs(T_ref_rest[-1] - T_ref_rest[-2]) <= dT_tolerance and abs(T_ref_rest[-2] - T_ref_rest[-3]) > dT_tolerance
 
-    # Stability after equilibrium: ANN continued, drifts of T and sum(Y_k)
+    # Stability after equilibrium: ANN continued, drift of T
     test.hybrid_ann_cvode = 0
     result = test.run_0D_ignition_case(phi=0.6, T0=1200.0, pressure=pressure, dt=dt, max_simulation_time=4 * dt, stability_factor=2.0)
-    assert result["T_drift"] >= 0.0
+    assert result["T_drift"] >= 0.0 and result["Y_drift"] == {}
+    assert result["states_cvode_stability"].shape == result["states_stability"].shape
     assert len(result["clusters"]) == 4 and np.all(result["clusters"] >= 0)
+
+    # Drift of species: ANN against CVODE continued from the last reference state, in % of the final reference value
+    test.drift_species = ["H2O", "OH"]
+    result = test.run_0D_ignition_case(phi=0.6, T0=1200.0, pressure=pressure, dt=dt, max_simulation_time=4 * dt, stability_factor=2.0)
+    assert len(result["states_stability"]) == 8
+    state_cvode = result["states_ref"][-1]
+    expected = {"H2O": 0.0, "OH": 0.0}
+    for state_ann, state_cvode_result in zip(result["states_stability"], result["states_cvode_stability"]):
+        T_cvode, Y_cvode = test.advance_state_CVODE(state_cvode[0], state_cvode[1:], pressure, dt)
+        state_cvode = np.append(T_cvode, Y_cvode)
+        assert np.allclose(state_cvode, state_cvode_result)
+        for spec in expected:
+            k = 1 + test.inference.spec_list_ref.index(spec)
+            expected[spec] = max(expected[spec], 100.0 * abs(state_ann[k] - state_cvode[k]) / result["states_ref"][-1, k])
+    for spec in expected:
+        assert np.isclose(result["Y_drift"][spec], expected[spec], rtol=1e-6)
+    errors = test.case_errors("0D_ignition", result)
+    assert np.isclose(errors["Y_drift_OH_percent"], expected["OH"], rtol=1e-6)
+    test.drift_species = []
+
+    # Species not in the mechanism (e.g. NO read as false by YAML) refused
+    with pytest.raises(ValueError, match="drift_species"):
+        NNTesting({**testing_parameters, "drift_species": [False]})
 
     # First step done by CVODE (database without the initial mixtures), the other ones by the ANN
     result = test.run_0D_ignition_case(phi=0.6, T0=1200.0, pressure=pressure, dt=dt, max_simulation_time=4 * dt, cvode_initial_steps=1)

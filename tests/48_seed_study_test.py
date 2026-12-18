@@ -95,10 +95,14 @@ def test_seed_study_summary(tmp_path):
     assert "n_unstable" not in run   # Summary written before the unstable cases
 
     # Unstable cases (failed during the stability steps) given per run and over the runs
-    write_summary(tmp_path / "unstable" / "seed_1", 0, [{"E_sim": 0.1}], n_unstable=1)
-    write_summary(tmp_path / "unstable" / "seed_2", 0, [{"E_sim": 0.1}], n_unstable=3)
+    write_summary(tmp_path / "unstable" / "seed_1", 0, [{"E_sim": 0.1, "Y_drift_NO_percent": 2.0}], n_unstable=1)
+    write_summary(tmp_path / "unstable" / "seed_2", 0, [{"E_sim": 0.1, "Y_drift_NO_percent": 6.0}], n_unstable=3)
     unstable = summarize_seed_study(str(tmp_path / "unstable"))["0D_ignition"]
     assert unstable["runs"]["seed_1"]["n_unstable"] == 1 and unstable["over_runs"]["n_unstable"]["max"] == 3
+
+    # Drifts of the species of drift_species given as the other errors
+    assert np.isclose(unstable["runs"]["seed_2"]["Y_drift_NO_percent_max"], 6.0)
+    assert np.isclose(unstable["over_runs"]["Y_drift_NO_percent_median"]["mean"], 4.0)
 
     over_runs = series["over_runs"]
     assert np.isclose(over_runs["E_sim_median"]["median"], 1.1)

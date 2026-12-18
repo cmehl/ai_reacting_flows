@@ -5,6 +5,7 @@
 
 models_folder: MODEL_NH3_0D_1D_BENCH   # Model folder in MODELS/
 spec_to_plot: [NH3, H2, O2, H2O, "NO"] # Species plotted, and 1D errors computed on ("NO" quoted: YAML reads NO as false)
+drift_species: ["NO"]                  # Species whose drift after equilibrium is given and plotted in 0D (against CVODE continued)
 
 yk_renormalization: 3                  # Element conservation: 0 none, 1 one species per element, 2 Wan et al. 2020, 3 same with O on all its species
 hybrid_ann_cvode: 0                    # CVODE instead of ANN if conservation error > tol: 0 never, 1 sum of Y_k, 2 elements

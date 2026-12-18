@@ -128,11 +128,13 @@ def test_nn_testing_outputs(tmp_path):
             assert os.path.isfile(os.path.join(output, folder, f"{name}.png"))
         assert not os.path.isfile(os.path.join(output, folder, "Temperature_stability.png"))
 
-    # Temperature and changes per step until the end of the stability steps
+    # Temperature, mass fractions of drift_species and changes per step until the end of the stability steps
+    test.drift_species = ["OH"]
     test.test_0D_ignition(phi=0.6, T0=1200.0, pressure=pressure, dt=dt, max_simulation_time=3 * dt, stability_factor=2.0)
     folder = f"0D_ignition_phi#0.6_T0#1200_pressure#{pressure}_dt#{dt:.4g}"
-    for name in ["Temperature_stability", "log_changes/dlnT", "log_changes/dlnYH2"]:
+    for name in ["Temperature_stability", "YOH_stability", "log_changes/dlnT", "log_changes/dlnYH2"]:
         assert os.path.isfile(os.path.join(output, folder, f"{name}.png"))
+    test.drift_species = []
 
     # Series of nn_testing.yaml
     torch_threads = torch.get_num_threads()
@@ -214,7 +216,7 @@ def test_nn_testing_outputs(tmp_path):
     stats = test.evaluate_on_validation_set()
 
     assert len(stats) == test.inference.nb_clusters
-    assert stats[0]["mse_phys"].shape == (test.nb_species_ANN,)
+    assert stats[0]["mse_phys"].shape == (test.inference.nb_species_ANN,)
     assert os.path.isfile(os.path.join(output, "plots_validation", "cluster_0_errors.png"))
 
     # A priori check of the hybrid criteria on the validation states: one value per state, and the states at

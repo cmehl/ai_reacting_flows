@@ -12,7 +12,7 @@ sns.set_style("darkgrid")
 
 from sklearn.model_selection import train_test_split
 
-from ai_reacting_flows.tools.utilities import get_elements_matrix, check_elements
+from ai_reacting_flows.tools.utilities import get_elements_matrix, check_elements, fuel_air_composition
 from ai_reacting_flows.tools.hfrd import hfrd_bounds, perturb_state, relax_state
 
 class DatabaseFlamelets(object):
@@ -195,10 +195,7 @@ class DatabaseFlamelets(object):
                 # Fuel/air mixture at the equivalence ratio phi
                 phi_ini = row['Phi']
                 print(f"[rank {self.rank}] T0={temperature_ini}; phi={phi_ini}")
-                fuel_ox_ratio = gas.n_atoms(species=self.fuel, element='C') \
-                                + 0.25 * gas.n_atoms(species=self.fuel, element='H') \
-                                - 0.5 * gas.n_atoms(species=self.fuel, element='O')
-                compo_ini = f'{self.fuel}:{phi_ini}, O2:{fuel_ox_ratio}, N2:{fuel_ox_ratio * 0.79 / 0.21}'
+                compo_ini = fuel_air_composition(self.fuel, phi_ini, gas)
             gas.TPX = temperature_ini, self.p, compo_ini
 
             nb_spec = len(gas.X)   # Number of species
@@ -465,10 +462,7 @@ class DatabaseFlamelets(object):
             print(f"[rank {self.rank}] T0={temperature_ini}; phi={phi_ini}")
 
             # Initial gas state
-            fuel_ox_ratio = gas.n_atoms(species=self.fuel, element='C') \
-                            + 0.25 * gas.n_atoms(species=self.fuel, element='H') \
-                            - 0.5 * gas.n_atoms(species=self.fuel, element='O')
-            compo_ini = f'{self.fuel}:{phi_ini}, O2:{fuel_ox_ratio}, N2:{fuel_ox_ratio * 0.79 / 0.21}'
+            compo_ini = fuel_air_composition(self.fuel, phi_ini, gas)
             gas.TPX = temperature_ini, self.p, compo_ini
 
             nb_spec = len(gas.X)   # Number of species
@@ -1024,7 +1018,18 @@ class DatabaseFlamelets(object):
             sim = ct.ReactorNet([r])
 
             # Advancing to dt
-            sim.advance(self.time_step)
+            try:
+                sim.advance(self.time_step)
+
+            # Failure of CVODE (e.g. cold inlet state of a 1D flame with radical traces ~1e-14, n-heptane Polimi):
+            # same step again from the initial state, with a smaller absolute tolerance (default 1e-15)
+            except ct.CanteraError:
+                print(f"[rank {self.rank}] state {k_global} (T = {T:.1f} K): CVODE failed, step again with atol = 1e-20")
+                self.gas.TPY = T, p, Yk
+                r = ct.IdealGasConstPressureReactor(self.gas)
+                sim = ct.ReactorNet([r])
+                sim.atol = 1.0e-20
+                sim.advance(self.time_step)
 
             # Updated state
             Y_local[k_local, 0] = self.gas.T

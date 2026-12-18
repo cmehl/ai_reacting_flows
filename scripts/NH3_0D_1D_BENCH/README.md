@@ -43,5 +43,7 @@ On orion: `sbatch generate_dtb.sg [inputs file]` generates a database on 64 core
 study: the training of `networks_params.yaml` with each seed of its list `SEEDS`, one run per GPU in `RUNS/seed_<s>/`
 (with links to all the databases `FLAMELETS_DTB_*` of the case), each tested with `nn_testing.yaml` on
 `NB_TEST_RANKS` MPI ranks, and the summary of the tests over the seeds in `RUNS/seed_study_summary.yaml`
-(`python seed_study_summary.py [runs folder]` to write it again). Load the MPI modules before `sbatch`.
+(`python seed_study_summary.py [runs folder]` to write it again). `sbatch ann_training_multi_cpu.sh` runs the same
+seed study on one CPU node: each run is trained with `NB_CPUS_PER_RUN` threads (8) and tested on `NB_CPUS_PER_RUN`
+MPI ranks. Load the MPI modules before `sbatch`.
 `sbatch seed_study_testing.sh [runs folder]` runs the tests and the summary again on trained runs, without training.

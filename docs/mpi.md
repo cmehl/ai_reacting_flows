@@ -151,7 +151,7 @@ These exchanges happen once per step of the generation, not at each time step: p
 
 + **Cases** (`run_series`): the cases of a series are dealt to the ranks in turn (rank $r$ runs the cases $r$, $r$ + size, ...), with their plots. Each rank keeps the index of its cases in the series. The results (parameters and errors of each case, failed cases, errors of each step or grid point, pickled) are gathered on rank 0 (`comm.gather`), which puts them back in the order of the series and writes the summary and the tables of errors (`_series_summary`). The summary is then sent to all ranks (`comm.bcast`), so `run_testing` returns the same summaries on all ranks.
 + **Validation set and speed-up benchmark**: rank 0 only, after the series.
-+ **Outputs**: rank 0 writes the copy of `nn_testing.yaml`; the time stamp of the log files is that of rank 0 (`comm.bcast`), and each rank writes its own log file (`_rank<r>` suffix for $r > 0$), so that the steps of a case stay together.
++ **Outputs**: rank 0 writes the copy of `nn_testing.yaml`; the time stamp of the log files is that of rank 0 (`comm.bcast`), and each rank writes its own log file (`_rank<r>` suffix for $r > 0$), so that the cases of a rank stay together (one `CASE` line per case).
 + **Threads**: without `torch_threads`, each rank uses 1 torch thread, so that the ranks do not compete for the cores.
 
 The cases are not balanced: an ignition case near equilibrium for a long time takes more steps than a fast one. Dealing the cases in turn spreads the conditions of a sweep over the ranks.
@@ -160,4 +160,4 @@ The cases are not balanced: an ignition case near equilibrium for a long time ta
 
 + `DummyComm.py` replaces MPI in the tests run on a single process (methods of a communicator with one rank).
 + Test 19 runs the stochastic reactors (`CURL_MODIFIED`, with particles activated later, HFRD augmentation) on 1 rank, then on 2 ranks with `mpiexec`, and compares the two `solutions.h5`. The tolerance (relative $10^{-5}$) covers the differences due to the Cantera gas object of each rank, whose history differs. The heat release rate is compared with an absolute tolerance ($10^{-5}$ times its largest value): for nearly unreacted particles, it is a sum of terms that cancel, without relative accuracy. It also runs the multi-dt generation on 2 ranks. Skipped without `mpiexec`.
-+ Test 41 runs a series of 3 ignition cases on 1 process and on 2 ranks with `mpiexec`, and checks that the summary has the cases in the order of the series with the same errors (CPU times excepted), and one log file per rank. Skipped without `mpiexec`.
++ Test 41 runs a series of 3 ignition cases on 1 process and on 2 ranks with `mpiexec`, and checks that the summary has the cases in the order of the series with the same errors (CPU times excepted), and one log file per rank, with the cases of the rank. Skipped without `mpiexec`.

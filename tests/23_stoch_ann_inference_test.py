@@ -81,8 +81,8 @@ def test_stoch_ann_inference(tmp_path):
     test = NNTesting(testing_parameters)
     gas = ct.Solution(mech_file)
     for i in range(len(T_old)):
-        test.attribute_cluster(np.append(T_old[i], Y_old[i]), dt, progvar[i])
-        T_new, Y_new = test.advance_state_NN(T_old[i], Y_old[i], P, dt)
+        cluster = test.attribute_cluster(np.append(T_old[i], Y_old[i]), dt, progvar[i])
+        T_new, Y_new, _ = test.advance_state_NN(T_old[i], Y_old[i], P, dt, cluster)
         gas.TPY = T_new, P, Y_new
 
         assert np.isclose(T_ann[i], T_new, rtol=1.0e-12)

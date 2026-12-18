@@ -6,7 +6,7 @@ process (no communicator) and with mpiexec on 2 ranks (rank 0: cases 0 and 2, ra
 Check:
 - the summary written by rank 0 has the cases in the order of the series, with the same errors as on 1 process
   (CPU times and speed-ups excepted).
-- each rank writes its own log file, with the steps of its cases.
+- each rank writes its own log file, with its cases.
 
 Needs mpiexec (skipped otherwise). Independent of the other tests.
 """
@@ -98,8 +98,8 @@ def test_nn_testing_mpi(tmp_path):
                 if key not in TIMING_KEYS:
                     assert np.isclose(case_mpi["errors"][key], value, rtol=1.0e-10), key
 
-    # One log file per rank, with the steps of its cases (3 ANN steps per case)
+    # One log file per rank, with its cases
     logs = sorted(glob.glob(os.path.join("TESTING_MODEL_TEST", "nn_testing_*.log")))
     assert len(logs) == 2 and logs[1].endswith("_rank1.log")
-    nb_steps = [open(log).read().count("0D_STEP") for log in logs]
-    assert nb_steps == [2 * 3, 3]
+    nb_cases = [open(log).read().count("CASE 0D_ignition") for log in logs]
+    assert nb_cases == [2, 1]
