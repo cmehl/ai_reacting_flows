@@ -75,8 +75,9 @@ def test_nn_testing_0D(tmp_path):
     clusters = []
     attribute_cluster = test.attribute_cluster
     def spy(state, dt, progvar):
-        attribute_cluster(state, dt, progvar)
-        clusters.append(test.cluster)
+        cluster = attribute_cluster(state, dt, progvar)
+        clusters.append(cluster)
+        return cluster
     test.attribute_cluster = spy
 
     result = test.run_0D_ignition_case(phi=0.6, T0=1200.0, pressure=pressure, dt=dt, max_simulation_time=64 * dt)

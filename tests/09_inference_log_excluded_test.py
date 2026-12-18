@@ -27,7 +27,6 @@ def test_inference_log_excluded_species(tmp_path):
     testing_parameters = {"models_folder": "MODEL_TEST", "spec_to_plot": ["H2"], "yk_renormalization": 0,
                           "hybrid_ann_cvode": 0, "hybrid_ann_cvode_tol": 5.0e-05}
     test = NNTesting(testing_parameters)
-    test.cluster = 0
 
     # Network replaced by the exact scaled target of state i (during ignition)
     i = 40
@@ -35,6 +34,6 @@ def test_inference_log_excluded_species(tmp_path):
         target = torch.tensor(f["CLUSTER_0/Y_val"][i:i+1])
     test.inference.models_list[0] = lambda x: target
 
-    T_new, Y_new = test.advance_state_NN(T_in[i], Y_in[i], pressure, dt)
+    T_new, Y_new, _ = test.advance_state_NN(T_in[i], Y_in[i], pressure, dt, 0)
 
     assert np.allclose(np.ravel(Y_new), Y_out[i], rtol=1.0e-5, atol=1.0e-9)

@@ -338,10 +338,6 @@ class NNTesting():
             state_ref = np.concatenate((state_ref, Y), axis=-1)
 
         #-------------------- ANN SOLVER ---------------------------
-        ann_calls = 0
-        cvode_calls = 0
-        skipped_calls = 0   # Steps of inactive states (skip_inactive), kept unchanged
-
         # Initial solution
         Y_k_ann = Y_ini
         T_ann = T_ini
@@ -366,8 +362,8 @@ class NNTesting():
         # ANN warm-up, not timed: the first calls initialize the networks (CUDA) and the k-means.
         # Without element correction (0): with cvode_initial_steps the initial mixture is outside the database, and
         # the correction can fail on the prediction (singular system), which is not used
-        self.attribute_cluster(state, dt, progvar)
-        self.inference.advance(np.array([state[0]]), np.reshape(state[1:], (1, -1)), pressure, dt, np.array([self.cluster]), 0)
+        cluster = self.attribute_cluster(state, dt, progvar)
+        self.inference.advance(np.array([state[0]]), np.reshape(state[1:], (1, -1)), pressure, dt, np.array([cluster]), 0)
 
         for i in range(nb_ite):
             # Old state
@@ -377,63 +373,22 @@ class NNTesting():
             # First steps done by CVODE (not timed): the ANN starts from the state after them
             if i < cvode_initial_steps:
                 T_new, Y_new = self.advance_state_CVODE(T_old, Y_old, pressure, dt)
-                cvode_calls += 1
-                clusters.append(-2)
+                cluster = -2
 
+            # Chemistry step as in a CFD code (timed): inactive state kept, ANN, CVODE if the hybrid model rejects the ANN
             else:
-                # Inactive state (skip_inactive): kept unchanged, as in a CFD code (check timed with the ANN steps)
                 start = perf_counter()
-                inactive = self.skip_inactive and self.is_inactive(T_old, Y_old, pressure, dt)
+                T_new, Y_new, cluster = self._chemistry_step(T_old, Y_old, pressure, dt, progvar)
                 time_ann += perf_counter() - start
 
-                if inactive:
-                    T_new, Y_new = T_old, Y_old
-                    skipped_calls += 1
-                    clusters.append(-1)
+                self._log(f"0D_STEP i={i}, T_old={float(T_old):.6e}, dt={float(dt):.6e}, cluster={cluster}")
 
-                # Step done by the ANN
-                else:
-                    # Attribute cluster for current state before ANN advancement.
-                    start = perf_counter()
-                    self.attribute_cluster(state, dt, progvar)
-                    time_ann += perf_counter() - start
-                    self.failed_0D["cluster_last"] = self.cluster
-
-                    # Log a compact line for each ANN advancement (index, T_old,
-                    # dt, cluster, and whether dt is part of the clustering vector).
-                    self._log(
-                        "0D_STEP "
-                        f"i={i}, "
-                        f"T_old={float(T_old):.6e}, "
-                        f"dt={float(dt):.6e}, "
-                        f"cluster={self.cluster}, "
-                    )
-
-                    start = perf_counter()
-                    T_new, Y_new = self.advance_state_NN(T_old, Y_old, pressure, dt)
-
-                    # If hybrid, we check conservation and use CVODE if not satisfied
-                    if self.hybrid_ann_cvode:
-                        if self.ia_success is False:
-                            # CVODE advance
-                            T_new, Y_new = self.advance_state_CVODE(T_old, Y_old, pressure, dt)
-                            cvode_calls += 1
-                        else:
-                            ann_calls +=1
-                    else:
-                        ann_calls += 1
-                    time_ann += perf_counter() - start
-
-                    # Cluster of the step (-2 if done by CVODE)
-                    if self.hybrid_ann_cvode and self.ia_success is False:
-                        clusters.append(-2)
-                    else:
-                        clusters.append(self.cluster)
+            clusters.append(cluster)
 
             # Vector with all variable (T and Yks)
             state = np.append(T_new, Y_new)
             self.failed_0D["T_ann"].append(state[0])
-            self.failed_0D["clusters"].append(clusters[-1])
+            self.failed_0D["clusters"].append(cluster)
 
             # Progress variable of the new state (used for clustering at next step)
             progvar = self.compute_progvar(state, pressure, Yc_u)
@@ -455,6 +410,12 @@ class NNTesting():
             if reactor_type=="ignition" and T_new > T0+200.0 and tau_ign_ANN==0.0:
                 tau_ign_ANN = time
 
+        # Numbers of steps done by the ANN, by CVODE (initial steps, hybrid fallback), and of inactive states (kept)
+        clusters = np.array(clusters, dtype=int)
+        ann_calls = int(np.sum(clusters >= 0))
+        cvode_calls = int(np.sum(clusters == -2))
+        skipped_calls = int(np.sum(clusters == -1))
+
         # ANN equilibrium (last temperature)
         Teq_ann = T_new
 
@@ -474,15 +435,9 @@ class NNTesting():
             try:
                 for _ in range(nb_ite_stability):
 
-                    # Inactive state (skip_inactive): kept unchanged
-                    if self.skip_inactive and self.is_inactive(state[0], state[1:], pressure, dt):
-                        T_new, Y_new = state[0], state[1:]
-                        self.failed_0D["clusters"].append(-1)
-                    else:
-                        self.attribute_cluster(state, dt, progvar)
-                        self.failed_0D["cluster_last"] = self.cluster
-                        T_new, Y_new = self.advance_state_NN(state[0], state[1:], pressure, dt)
-                        self.failed_0D["clusters"].append(self.cluster)
+                    # ANN alone (no CVODE fallback), inactive states kept
+                    T_new, Y_new, cluster = self._chemistry_step(state[0], state[1:], pressure, dt, progvar, hybrid=False)
+                    self.failed_0D["clusters"].append(cluster)
 
                     state = np.append(T_new, Y_new)
                     self.failed_0D["T_ann"].append(state[0])
@@ -535,7 +490,7 @@ class NNTesting():
             "skipped_calls": skipped_calls,
             "time_cvode": time_cvode,
             "time_ann": time_ann,
-            "clusters": np.array(clusters),
+            "clusters": clusters,
             "T_drift": T_drift,
             "Y_drift": Y_drift,
             "stability_error": stability_error,
@@ -814,10 +769,6 @@ class NNTesting():
         Omega_exact = (Yt_dt_exact-Yt)/dt
 
         #-------------------- ANN REACTION RATES ---------------------------
-        ann_calls = 0
-        cvode_calls = 0
-        skipped_calls = 0   # Inactive points above T_threshold (skip_inactive), frozen
-
         # Initial solution
         Yt_ann = Yt
 
@@ -825,61 +776,31 @@ class NNTesting():
         clusters = np.full(nb_0_reactors, -1)   # Cluster of the network of each point: -1 no chemistry (below T_threshold or inactive), -2 CVODE
 
         # ANN warm-up, not timed: the first calls initialize the networks (CUDA) and the k-means
-        self.attribute_cluster(np.append(Tt[0], Yt_ann[:, 0]), dt, c[0])
-        self.advance_state_NN(Tt[0], Yt_ann[:, 0], pressure, dt)
+        cluster = self.attribute_cluster(np.append(Tt[0], Yt_ann[:, 0]), dt, c[0])
+        self.advance_state_NN(Tt[0], Yt_ann[:, 0], pressure, dt, cluster)
 
         for i_reac in range(nb_0_reactors):
+            T_old, Y_old = Tt[i_reac], Yt_ann[:, i_reac]
 
-            # Computing current progress variable on physical state
-            state_phys = np.append(Tt[i_reac], Yt_ann[:, i_reac])
-            progvar = self.compute_progvar(state_phys, pressure, Yc_u[i_reac])
+            # Points below T_threshold: frozen, no chemistry (cluster -1)
+            if T_old < T_threshold:
+                T_new, Y_new = T_old, Y_old
 
-            # Attribute cluster
-            start = perf_counter()
-            self.attribute_cluster(state_phys, dt, progvar)
-            time_ann += perf_counter() - start
-
-            # Log parameters used for clustering in 1D case at this spatial
-            # location (x index only; grid position can be inferred from f.grid
-            # if needed).
-            self._log(
-                "1D_CLUSTER "
-                f"i_reac={i_reac}, "
-                f"T={float(Tt[i_reac]):.6e}, "
-                f"dt={float(dt):.6e}, "
-                f"cluster={self.cluster}, "
-            )
-
-            # advance to t + dt: points below T_threshold, and inactive points with skip_inactive, are frozen
-            start = perf_counter()
-            frozen = Tt[i_reac] < T_threshold
-            if self.skip_inactive and not frozen:
-                frozen = self.is_inactive(Tt[i_reac], Yt_ann[:,i_reac], pressure, dt)
-                skipped_calls += int(frozen)
-
-            if not frozen:
-                T_new, Y_new = self.advance_state_NN(Tt[i_reac], Yt_ann[:,i_reac], pressure, dt)
-
-                # If hybrid, we check conservation (prediction before element correction) and use CVODE if not satisfied
-                if self.hybrid_ann_cvode:
-                    if self.ia_success is False:
-                        # CVODE advance
-                        T_new, Y_new = self.advance_state_CVODE(Tt[i_reac], Yt_ann[:,i_reac], pressure, dt)
-                        cvode_calls += 1
-                        clusters[i_reac] = -2
-                    else:
-                        ann_calls +=1
-                        clusters[i_reac] = self.cluster
-                else:
-                    ann_calls += 1
-                    clusters[i_reac] = self.cluster
+            # Chemistry step as in a CFD code (timed): inactive point kept, ANN, CVODE if the hybrid model rejects the ANN
             else:
-                T_new = Tt[i_reac]
-                Y_new = Yt_ann[:,i_reac]
-            time_ann += perf_counter() - start
+                start = perf_counter()
+                T_new, Y_new, clusters[i_reac] = self._chemistry_step(T_old, Y_old, pressure, dt, c[i_reac])
+                time_ann += perf_counter() - start
+
+                self._log(f"1D_CLUSTER i_reac={i_reac}, T={float(T_old):.6e}, dt={float(dt):.6e}, cluster={clusters[i_reac]}")
 
             Yt_dt_ann[:,i_reac] = np.reshape(Y_new,-1)
             T_dt_ann[i_reac] = T_new
+
+        # Numbers of points advanced by the ANN, by CVODE (hybrid fallback), and of inactive points above T_threshold (kept)
+        ann_calls = int(np.sum(clusters >= 0))
+        cvode_calls = int(np.sum(clusters == -2))
+        skipped_calls = int(np.sum((clusters == -1) & (Tt >= T_threshold)))
 
         # Reaction rates
         Omega_ann = (Yt_dt_ann-Yt_ann)/dt
@@ -1422,12 +1343,42 @@ class NNTesting():
         return np.asarray(self.inference.attribute_clusters(states[:, 0], states[:, 1:], dt, progvar), dtype=int)
 
 
-    def attribute_cluster(self, state, dt, progvar):
-        """Cluster (self.cluster) of the state [T [K], Y_k [-]] (all species) advanced by dt [s],
-        with progress variable progvar [-] (see NNInference.attribute_clusters)."""
+    def _chemistry_step(self, T, Y, pressure, dt, progvar, hybrid=True):
+        """One chemistry step by dt [s] of the state T [K], Y [-] (all species) at pressure [Pa], as in a CFD code,
+        with progress variable progvar [-] (progvar clustering). Shared by the 0D cases and the 1D flames.
 
-        self.cluster = int(self.inference.attribute_clusters(np.array([state[0]]), np.reshape(state[1:], (1, -1)),
-                                                             dt, np.array([progvar]))[0])
+        Inactive state (skip_inactive): kept unchanged. Otherwise ANN of the cluster of the state, replaced by CVODE if
+        the hybrid model (hybrid_ann_cvode) rejects it; hybrid=False: ANN alone (stability steps after equilibrium).
+
+        Returns T_new [K], Y_new [-] and the cluster of the step: -1 no chemistry (inactive state), -2 CVODE, else the
+        cluster of the network. The cluster of the network is also kept in failed_0D (cluster_last) for a 0D case.
+        """
+
+        # Inactive state: kept unchanged
+        if self.skip_inactive and self.is_inactive(T, Y, pressure, dt):
+            return T, Y, -1
+
+        # ANN of the cluster of the state
+        cluster = self.attribute_cluster(np.append(T, Y), dt, progvar)
+        if self.failed_0D is not None:
+            self.failed_0D["cluster_last"] = cluster
+
+        T_new, Y_new, cvode_needed = self.advance_state_NN(T, Y, pressure, dt, cluster)
+
+        # Hybrid model: CVODE if the conservation errors of the ANN are too large
+        if hybrid and cvode_needed:
+            T_new, Y_new = self.advance_state_CVODE(T, Y, pressure, dt)
+            return T_new, Y_new, -2
+
+        return T_new, Y_new, cluster
+
+
+    def attribute_cluster(self, state, dt, progvar):
+        """Cluster of the state [T [K], Y_k [-]] (all species) advanced by dt [s], with progress variable
+        progvar [-] (see NNInference.attribute_clusters)."""
+
+        return int(self.inference.attribute_clusters(np.array([state[0]]), np.reshape(state[1:], (1, -1)),
+                                                     dt, np.array([progvar]))[0])
 
 
     # CVODE solver   
@@ -1458,17 +1409,19 @@ class NNTesting():
         return T_new, Y_new
 
     # NN model
-    def advance_state_NN(self, T_old, Y_old, pressure, dt):
+    def advance_state_NN(self, T_old, Y_old, pressure, dt, cluster):
         """ANN advancement by dt [s] of the state T_old [K], Y_old [-] (all species) at pressure [Pa],
-        with the network of self.cluster (see NNInference.advance)."""
+        with the network of cluster (see NNInference.advance).
+
+        Returns T_new [K], Y_new [-] and cvode_needed: True if the hybrid model (hybrid_ann_cvode) rejects the ANN step,
+        its conservation errors being too large (see use_cvode; always False without hybrid model)."""
 
         T_new, Y_new, e_sum, e_e = self.inference.advance(np.array([T_old]), np.reshape(Y_old, (1, -1)), pressure, dt,
-                                                          np.array([self.cluster]), self.yk_renormalization)
+                                                          np.array([cluster]), self.yk_renormalization)
 
-        # Hybrid model: ANN computation fails if its conservation error is too large (see use_cvode)
-        self.ia_success = not use_cvode(e_sum, e_e, self.hybrid_ann_cvode, self.hybrid_ann_cvode_tol)[0]
+        cvode_needed = bool(use_cvode(e_sum, e_e, self.hybrid_ann_cvode, self.hybrid_ann_cvode_tol)[0])
 
-        return T_new[0], Y_new[0]
+        return T_new[0], Y_new[0], cvode_needed
 
 #-----------------------------------------------------------------------
 #   ANALYZING ERRORS

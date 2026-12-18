@@ -99,12 +99,11 @@ def test_nn_training_and_inference(tmp_path, database_type, prefix):
     testing_parameters = {"models_folder": "MODEL_TEST", "spec_to_plot": ["H2"], "yk_renormalization": 0,
                           "hybrid_ann_cvode": 0, "hybrid_ann_cvode_tol": 5.0e-05}
     test = NNTesting(testing_parameters)
-    test.cluster = 0
 
     gas = ct.Solution(mech_file)
     gas.TP = 1200.0, 101325.0
     gas.set_equivalence_ratio(0.6, "H2", {"O2": 1.0, "N2": 3.76})
-    T_new, Y_new = test.advance_state_NN(gas.T, gas.Y, gas.P, 1.0e-6)
+    T_new, Y_new, _ = test.advance_state_NN(gas.T, gas.Y, gas.P, 1.0e-6, 0)
 
     i_N2 = gas.species_index("N2")
     assert np.isfinite(T_new)
