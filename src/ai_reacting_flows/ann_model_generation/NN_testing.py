@@ -266,98 +266,140 @@ class NNTesting():
             diagnostics.
         """
 
-        tau_ign_CVODE = 0.0
-        tau_ign_ANN = 0.0
-
         # Temperatures [K] of each step, CVODE and ANN (stability steps included), cluster of each ANN step, cluster
         # of the network of the last ANN step (None before the first one) and time step [ms], kept for the plot and
         # the summary of a failed case (see run_series)
         self.failed_0D = {"dt": dt * 1.0e3, "T_cvode": [T0], "T_ann": [T0], "clusters": [], "cluster_last": None}
 
-        #-------------------- INITIALISATION---------------------------
-        # Setting composition
+        # Initial mixture, and its equilibrium temperature (constant enthalpy and pressure) [K]
         self.gas.TPX = T0, pressure, gas_init_compo
-
-        # Equilibrium temperature of the initial mixture (constant enthalpy and pressure) [K]
+        state_ini = np.append(self.gas.T, self.gas.Y)
         self.gas.equilibrate('HP')
         T_eq = self.gas.T
-        self.gas.TPX = T0, pressure, gas_init_compo
-
-        simtime = 0.0
-        states = ct.SolutionArray(self.gas, extra=['t'])
-
-        # Initial state (saved for later use in NN computation)
-        states.append(self.gas.state, t=0.0)
-        T_ini = states.T
-        Y_ini = states.Y
 
         # Progress variable species mass fraction in the initial (unburnt) mixture
-        Yc_u = Y_ini[0, self.pv_ind].sum()
-
-        # Matrix with number of each atom in species (order of rows: C, H, O, N)
-        atomic_array = utils.get_atomic_array(self.gas)
+        Yc_u = state_ini[1:][self.pv_ind].sum()
 
         # Default tolerance on the change of temperature over a step: the one on the distance to equilibrium
         if dT_tolerance is None:
             dT_tolerance = T_eq_tolerance
 
-        #-------------------- CVODE COMPUTATION---------------------------
-        # Until equilibrium (or max_simulation_time if not reached)
+        ignition = reactor_type == "ignition"
+
+        # CVODE until equilibrium, ANN for the same number of steps, then both continued after equilibrium
+        cvode = self._cvode_0D(state_ini, pressure, dt, max_simulation_time, T_eq, T_eq_tolerance, dT_tolerance, ignition)
+        nb_ite = len(cvode["states"]) - 1
+        ann = self._ann_0D(state_ini, pressure, dt, nb_ite, Yc_u, cvode_initial_steps, ignition)
+        stability = self._stability_0D(ann["states"][-1], ann["progvar"][-1], cvode["states"][-1], pressure, dt,
+                                       int(round(stability_factor * nb_ite)), Yc_u)
+
+        # Numbers of steps done by the ANN, by CVODE (initial steps, hybrid fallback), and of inactive states (kept)
+        clusters = ann["clusters"]
+        ann_calls = int(np.sum(clusters >= 0))
+        cvode_calls = int(np.sum(clusters == -2))
+        skipped_calls = int(np.sum(clusters == -1))
+
+        # Norm Omega of the scaled increments of each step (see tools/loss_weighting.py): CVODE, and ANN until the end
+        # of the stability steps
+        state_ref = cvode["states"]
+        states_ann_all = ann["states"]
+        if stability["states"] is not None:
+            states_ann_all = np.vstack([ann["states"], stability["states"]])
+        Omega_norm_ref = self._Omega_steps(state_ref[:-1], state_ref[1:], dt, pressure, Yc_u)
+        Omega_norm_ann = self._Omega_steps(states_ann_all[:-1], states_ann_all[1:], dt, pressure, Yc_u)
+
+        return {
+            "time_vect": cvode["times"],
+            "states_ref": state_ref,
+            "states_ann": ann["states"],
+            "tau_ign_cvode": cvode["tau_ign"],
+            "tau_ign_ann": ann["tau_ign"],
+            "Teq_ref": state_ref[-1, 0],
+            "T_eq": T_eq,
+            "equilibrium_reached": cvode["equilibrium_reached"],
+            "Teq_ann": ann["states"][-1, 0],
+            "atomic_cons": ann["atomic_cons"],
+            "sumYs": ann["sumYs"],
+            "progvar": ann["progvar"],
+            "ann_calls": ann_calls,
+            "cvode_calls": cvode_calls,
+            "skipped_calls": skipped_calls,
+            "time_cvode": cvode["time_cvode"],
+            "time_ann": ann["time_ann"],
+            "clusters": clusters,
+            "T_drift": stability["T_drift"],
+            "Y_drift": stability["Y_drift"],
+            "stability_error": stability["error"],
+            "states_stability": stability["states"],
+            "states_cvode_stability": stability["states_cvode"],
+            "Omega_norm_ref": Omega_norm_ref,
+            "Omega_norm_ann": Omega_norm_ann,
+        }
+
+
+    def _cvode_0D(self, state_ini, pressure, dt, max_simulation_time, T_eq, T_eq_tolerance, dT_tolerance, ignition):
+        """CVODE reference of a 0D case (see _run_0D_case): steps of dt [s] from state_ini [T [K], Y_k [-]] at
+        pressure [Pa], until equilibrium (T within T_eq_tolerance [K] of the equilibrium temperature T_eq [K], and
+        changing by less than dT_tolerance [K] over the step) or max_simulation_time [s]. As in a CFD code, CVODE is
+        restarted from a new reactor at each step.
+
+        Returns a dict: states (n + 1, 1 + n_species), times [ms] (n + 1), ignition delay tau_ign [s] (time at which T
+        exceeds T0 + 200 K, 0 if not reached or ignition is False), equilibrium_reached, and the CPU time of the
+        integration time_cvode [s] (reactor creation and advance).
+        """
+
+        T0 = state_ini[0]
+        states = [state_ini]
+        times = [0.0]
+        tau_ign = 0.0
+        time_cvode = 0.0
+
+        simtime = 0.0
         equilibrium_reached = False
-        time_cvode = 0.0   # CPU time of the chemistry integration (reactor creation and advance) [s]
-        T_cvode, Y_cvode = T_ini[0], Y_ini[0]   # Current state (states.T, states.Y rebuild the whole array at each access)
         while not equilibrium_reached and simtime < max_simulation_time - 0.5 * dt:
             simtime += dt
+            T_previous = states[-1][0]
 
             # New reactor at each step, as in a CFD code (CVODE restarted from the current state)
-            T_previous = T_cvode
             start = perf_counter()
-            T_cvode, Y_cvode = self.advance_state_CVODE(T_cvode, Y_cvode, pressure, dt)
+            T_new, Y_new = self.advance_state_CVODE(states[-1][0], states[-1][1:], pressure, dt)
             time_cvode += perf_counter() - start
 
-            states.append(TPY=(T_cvode, pressure, Y_cvode), t=simtime*1.0e3)
-            self.failed_0D["T_cvode"].append(T_cvode)
+            states.append(np.append(T_new, Y_new))
+            times.append(simtime * 1.0e3)
+            self.failed_0D["T_cvode"].append(T_new)
 
-            if reactor_type=="ignition" and T_cvode > T0+200.0 and tau_ign_CVODE==0.0:
-                tau_ign_CVODE = simtime
+            if ignition and T_new > T0 + 200.0 and tau_ign == 0.0:
+                tau_ign = simtime
 
             # Equilibrium: T within T_eq_tolerance of T_eq, and no longer changing by more than dT_tolerance per step
             # (a rich mixture crosses T_eq on the ignition front, before its overshoot, and again when it cools down)
-            equilibrium_reached = abs(T_cvode - T_eq) <= T_eq_tolerance and abs(T_cvode - T_previous) <= dT_tolerance
+            equilibrium_reached = abs(T_new - T_eq) <= T_eq_tolerance and abs(T_new - T_previous) <= dT_tolerance
 
-        # Number of time steps, the same for the ANN
-        nb_ite = len(states.T) - 1
+        return {"states": np.array(states), "times": np.array(times), "tau_ign": tau_ign,
+                "equilibrium_reached": equilibrium_reached, "time_cvode": time_cvode}
 
-        # Equilibrium temperature
-        Teq_ref = states.T[len(states.T)-1]
 
-        # Convert in a big array (m,NS+1) for later normalization
-        state_ref = states.T.reshape(nb_ite+1, 1)
-        for spec in self.spec_list_ref:
-            Y = states.Y[:,self.gas.species_index(spec)].reshape(nb_ite+1, 1)
-            state_ref = np.concatenate((state_ref, Y), axis=-1)
+    def _ann_0D(self, state_ini, pressure, dt, nb_ite, Yc_u, cvode_initial_steps, ignition):
+        """ANN of a 0D case (see _run_0D_case): nb_ite steps of dt [s] from state_ini [T [K], Y_k [-]] at pressure
+        [Pa], each by _chemistry_step (timed), except the cvode_initial_steps first ones done by CVODE (cluster -2,
+        not timed). Yc_u [-]: progress variable species mass fraction of the initial mixture.
 
-        #-------------------- ANN SOLVER ---------------------------
-        # Initial solution
-        Y_k_ann = Y_ini
-        T_ann = T_ini
+        Returns a dict: states (nb_ite + 1, 1 + n_species), progress variable of each state progvar (nb_ite + 1),
+        cluster of each step (nb_ite: -1 inactive state, -2 CVODE), sum of the mass fractions sumYs and element mass
+        fractions atomic_cons (C, H, O, N) of each state, ignition delay tau_ign [s] (as _cvode_0D) and CPU time of the
+        chemistry steps time_ann [s] (clustering, network, CVODE fallback of the hybrid model).
+        """
 
-        # Vectors to store time data
-        state_save = np.append(T_ann, Y_k_ann)
-        sumYs = np.array([1.0])
-        progvar = self.compute_progvar(np.append(T_ann, Y_k_ann), pressure, Yc_u)
-        progvar_vect = [progvar]
+        T0 = state_ini[0]
+        state = state_ini
+        progvar = self.compute_progvar(state, pressure, Yc_u)
 
-        # atomic composition of species
-        molecular_weights = self.gas.molecular_weights
-        atomic_cons = np.dot(atomic_array,np.reshape(Y_k_ann,-1)/molecular_weights)
-        atomic_cons = np.multiply(self.W_atoms, atomic_cons)
-
-        # NEURAL NETWORK COMPUTATION
-        time = 0.0
-        time_ann = 0.0   # CPU time of the chemistry steps (clustering, network, CVODE if hybrid) [s]
-        clusters = []    # Cluster of the network of each step: -1 no chemistry (inactive state), -2 CVODE step
-        state = np.append(T_ann, Y_k_ann)
+        states = [state]
+        progvars = [progvar]
+        clusters = []
+        tau_ign = 0.0
+        time_ann = 0.0
 
         # ANN warm-up, not timed: the first calls initialize the networks (CUDA) and the k-means.
         # Without element correction (0): with cvode_initial_steps the initial mixture is outside the database, and
@@ -365,10 +407,9 @@ class NNTesting():
         cluster = self.attribute_cluster(state, dt, progvar)
         self.inference.advance(np.array([state[0]]), np.reshape(state[1:], (1, -1)), pressure, dt, np.array([cluster]), 0)
 
+        time = 0.0
         for i in range(nb_ite):
-            # Old state
-            T_old = state[0]
-            Y_old = state[1:]
+            T_old, Y_old = state[0], state[1:]
 
             # First steps done by CVODE (not timed): the ANN starts from the state after them
             if i < cvode_initial_steps:
@@ -383,122 +424,91 @@ class NNTesting():
 
                 self._log(f"0D_STEP i={i}, T_old={float(T_old):.6e}, dt={float(dt):.6e}, cluster={cluster}")
 
-            clusters.append(cluster)
-
-            # Vector with all variable (T and Yks)
             state = np.append(T_new, Y_new)
             self.failed_0D["T_ann"].append(state[0])
             self.failed_0D["clusters"].append(cluster)
 
-            # Progress variable of the new state (used for clustering at next step)
+            # Progress variable of the new state (clustering of the next step)
             progvar = self.compute_progvar(state, pressure, Yc_u)
 
-            # Saving values
-            state_save = np.vstack([state_save,state])
-            progvar_vect.append(progvar)
-
-            # Mass conservation
-            sumYs = np.append(sumYs, np.sum(Y_new,axis=0))
-
-            # atomic composition of species
-            atomic_cons_current = np.dot(atomic_array,Y_new.reshape(self.nb_species_ref)/molecular_weights)
-            atomic_cons_current = np.multiply(self.W_atoms, atomic_cons_current)
-            atomic_cons = np.vstack([atomic_cons,atomic_cons_current])
+            states.append(state)
+            progvars.append(progvar)
+            clusters.append(cluster)
 
             time += dt
+            if ignition and T_new > T0 + 200.0 and tau_ign == 0.0:
+                tau_ign = time
 
-            if reactor_type=="ignition" and T_new > T0+200.0 and tau_ign_ANN==0.0:
-                tau_ign_ANN = time
+        # Mass and element conservation: sum of the Y_k [-] and element mass fractions [-] (C, H, O, N) of each state
+        states = np.array(states)
+        sumYs = states[:, 1:].sum(axis=1)
+        atomic_array = utils.get_atomic_array(self.gas)
+        atomic_cons = self.W_atoms * ((states[:, 1:] / self.gas.molecular_weights) @ atomic_array.T)
 
-        # Numbers of steps done by the ANN, by CVODE (initial steps, hybrid fallback), and of inactive states (kept)
-        clusters = np.array(clusters, dtype=int)
-        ann_calls = int(np.sum(clusters >= 0))
-        cvode_calls = int(np.sum(clusters == -2))
-        skipped_calls = int(np.sum(clusters == -1))
+        return {"states": states, "progvar": np.array(progvars), "clusters": np.array(clusters, dtype=int),
+                "sumYs": sumYs, "atomic_cons": atomic_cons, "tau_ign": tau_ign, "time_ann": time_ann}
 
-        # ANN equilibrium (last temperature)
-        Teq_ann = T_new
 
-        # Stability after equilibrium: ANN alone and CVODE continued, drift of T [K] from Teq_ann, and drift [%] of the
-        # species of drift_species against CVODE (slow species such as NO still change after T is at equilibrium).
-        # A failure of a stability step (e.g. diverging ANN) stops them: the case is unstable (stability_error), its
-        # drifts are None and its errors until equilibrium are kept
-        T_drift, states_stability, states_cvode_stability, stability_error = None, None, None, None
-        Y_drift = {spec: None for spec in self.drift_species}
-        nb_ite_stability = int(round(stability_factor * nb_ite))
-        if nb_ite_stability > 0:
-            T_drift = 0.0
-            Y_drift = {spec: 0.0 for spec in self.drift_species}
-            state_cvode = state_ref[-1]
-            states_stability = []
-            states_cvode_stability = []
-            try:
-                for _ in range(nb_ite_stability):
+    def _stability_0D(self, state, progvar, state_cvode, pressure, dt, nb_steps, Yc_u):
+        """Stability after equilibrium of a 0D case (see _run_0D_case): nb_steps steps of dt [s] of the ANN alone (no
+        CVODE fallback, inactive states kept) from its last state [T [K], Y_k [-]] with progress variable progvar [-],
+        and of CVODE from its last state state_cvode, at pressure [Pa]. Yc_u [-]: progress variable species mass
+        fraction of the initial mixture.
 
-                    # ANN alone (no CVODE fallback), inactive states kept
-                    T_new, Y_new, cluster = self._chemistry_step(state[0], state[1:], pressure, dt, progvar, hybrid=False)
-                    self.failed_0D["clusters"].append(cluster)
+        Returns a dict: T_drift [K], largest deviation of the ANN temperature from its temperature at the start; Y_drift, for each
+        species of drift_species, largest |Y_ANN - Y_CVODE| over the steps in % of the CVODE mass fraction at the start
+        (slow species such as NO still change once T is at equilibrium); states and states_cvode (nb_steps, 1 +
+        n_species), the states of the steps. A failure of a step (e.g. diverging ANN) stops them: the case is unstable
+        (error: message), its drifts are None and the states are those until the failure (None if none).
+        All None (Y_drift: None per species) if nb_steps is 0.
+        """
 
-                    state = np.append(T_new, Y_new)
-                    self.failed_0D["T_ann"].append(state[0])
-                    progvar = self.compute_progvar(state, pressure, Yc_u)
+        result = {"T_drift": None, "Y_drift": {spec: None for spec in self.drift_species}, "error": None,
+                  "states": None, "states_cvode": None}
+        if nb_steps == 0:
+            return result
 
-                    states_stability.append(state)
-                    T_drift = max(T_drift, float(abs(T_new - Teq_ann)))
+        T_start = state[0]
+        Y_cvode_start = state_cvode[1:]
+        T_drift = 0.0
+        Y_drift = {spec: 0.0 for spec in self.drift_species}
+        states, states_cvode = [], []
+        try:
+            for _ in range(nb_steps):
 
-                    # CVODE continued: reference of the stability plots and of the drift of the species of drift_species
-                    T_cvode, Y_cvode = self.advance_state_CVODE(state_cvode[0], state_cvode[1:], pressure, dt)
-                    state_cvode = np.append(T_cvode, Y_cvode)
-                    states_cvode_stability.append(state_cvode)
+                # ANN alone (no CVODE fallback), inactive states kept
+                T_new, Y_new, cluster = self._chemistry_step(state[0], state[1:], pressure, dt, progvar, hybrid=False)
+                self.failed_0D["clusters"].append(cluster)
 
-                    for spec in self.drift_species:
-                        k = 1 + self.spec_list_ref.index(spec)
-                        drift = 100.0 * abs(state[k] - state_cvode[k]) / state_ref[-1, k]
-                        Y_drift[spec] = max(Y_drift[spec], float(drift))
-            except Exception as error:
-                stability_error = one_line_message(error)
-                T_drift = None
-                Y_drift = {spec: None for spec in self.drift_species}
+                state = np.append(T_new, Y_new)
+                self.failed_0D["T_ann"].append(state[0])
+                progvar = self.compute_progvar(state, pressure, Yc_u)
 
-            # Failure at the first stability step: no stability state
-            if len(states_stability) == 0:
-                states_stability = None
-                states_cvode_stability = None
+                states.append(state)
+                T_drift = max(T_drift, float(abs(T_new - T_start)))
 
-        # Norm Omega of the scaled increments of each step (see tools/loss_weighting.py): CVODE, and ANN until the end
-        # of the stability steps
-        states_ann_all = state_save if states_stability is None else np.vstack([state_save, states_stability])
-        Omega_norm_ref = self._Omega_steps(state_ref[:-1], state_ref[1:], dt, pressure, Yc_u)
-        Omega_norm_ann = self._Omega_steps(states_ann_all[:-1], states_ann_all[1:], dt, pressure, Yc_u)
+                # CVODE continued: reference of the stability plots and of the drift of the species of drift_species
+                T_cvode, Y_cvode = self.advance_state_CVODE(state_cvode[0], state_cvode[1:], pressure, dt)
+                state_cvode = np.append(T_cvode, Y_cvode)
+                states_cvode.append(state_cvode)
 
-        # Use configurable prefix to label ignition-like delays
-        return {
-            "time_vect": states.t,
-            "states_ref": state_ref,
-            "states_ann": state_save,
-            "tau_ign_cvode": tau_ign_CVODE,
-            "tau_ign_ann": tau_ign_ANN,
-            "Teq_ref": Teq_ref,
-            "T_eq": T_eq,
-            "equilibrium_reached": equilibrium_reached,
-            "Teq_ann": Teq_ann,
-            "atomic_cons": atomic_cons,
-            "sumYs": sumYs,
-            "progvar": np.array(progvar_vect),
-            "ann_calls": ann_calls,
-            "cvode_calls": cvode_calls,
-            "skipped_calls": skipped_calls,
-            "time_cvode": time_cvode,
-            "time_ann": time_ann,
-            "clusters": clusters,
-            "T_drift": T_drift,
-            "Y_drift": Y_drift,
-            "stability_error": stability_error,
-            "states_stability": None if states_stability is None else np.array(states_stability),
-            "states_cvode_stability": None if states_cvode_stability is None else np.array(states_cvode_stability),
-            "Omega_norm_ref": Omega_norm_ref,
-            "Omega_norm_ann": Omega_norm_ann,
-        }
+                for spec in self.drift_species:
+                    k = self.spec_list_ref.index(spec)
+                    drift = 100.0 * abs(Y_new[k] - Y_cvode[k]) / Y_cvode_start[k]
+                    Y_drift[spec] = max(Y_drift[spec], float(drift))
+
+            result["T_drift"] = T_drift
+            result["Y_drift"] = Y_drift
+
+        except Exception as error:
+            result["error"] = one_line_message(error)
+
+        # States until the end, or the failure
+        if len(states) > 0:
+            result["states"] = np.array(states)
+            result["states_cvode"] = np.array(states_cvode)
+
+        return result
 
     def run_0D_ignition_case(self, phi, T0, pressure, dt, max_simulation_time, T_eq_tolerance=1.0, stability_factor=0.0, cvode_initial_steps=0, dT_tolerance=None):
         """Run one 0D ignition case (fuel+air, parametrized by phi).
