@@ -1540,7 +1540,7 @@ class NNTesting():
         return errors
 
 
-    def validation_error_maps(self, folder, gridsize=50, mincnt=10):
+    def validation_error_maps(self, folder, gridsize=50, mincnt=10, mincnt_fraction=50):
         """Maps of the errors of the network outputs on the validation points, per species of spec_to_plot
         predicted by the network: hexagonal bins in the plane (c, log10 Y_k(t)), with c the progress variable [-]
         of the points (Prog_var_val of training_data.h5), or T [K] at t for databases processed before it was
@@ -1553,10 +1553,12 @@ class NNTesting():
         high (the transforms increase with Y_k).
 
         In each bin b of N_b >= mincnt points (gridsize bins along x): bias = mean of e_k over the bin, scatter =
-        standard deviation of e_k over the bin, with bias^2 + scatter^2 = mean of e_k^2 (MSE of the bin).
+        standard deviation of e_k over the bin, with bias^2 + scatter^2 = mean of e_k^2 (MSE of the bin). Bias
+        fraction = bias / RMS in [-1, 1] (RMS^2 = bias^2 + scatter^2): +-1 for a systematic error, 0 for a random
+        one, in bins of N_b >= mincnt_fraction points (a random error gives |bias / RMS| ~ 1/sqrt(N_b)).
 
-        Writes bias_<species>.png and scatter_<species>.png in folder (recreated). Returns {species: (bias,
-        scatter)}, values of the bins shown."""
+        Writes bias_<species>.png, scatter_<species>.png and bias_fraction_<species>.png in folder (recreated).
+        Returns {species: (bias, scatter, bias_fraction)}, values of the bins shown."""
 
         inf = self.inference
         plots.new_folder(folder)
@@ -1598,7 +1600,11 @@ class NNTesting():
             scatter = plots.plot_validation_error_map(x, log_Y, errors[:, k], "scatter", xlabel, plots.species_math(spec),
                                                       f"Scatter of ${name}$ [-]", os.path.join(folder, f"scatter_{spec}.png"),
                                                       gridsize, mincnt)
-            maps[spec] = (bias, scatter)
+            fraction = plots.plot_validation_error_map(x, log_Y, errors[:, k], "bias_fraction", xlabel,
+                                                       plots.species_math(spec), f"Bias / RMS of ${name}$ [-]",
+                                                       os.path.join(folder, f"bias_fraction_{spec}.png"), gridsize,
+                                                       mincnt_fraction)
+            maps[spec] = (bias, scatter, fraction)
 
         return maps
 

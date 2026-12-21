@@ -396,40 +396,57 @@ def plot_validation_error_map(x, log_Y, error, statistic, xlabel, spec_label, er
     """Map of the errors of one network output on the validation points, in hexagonal bins of the plane
     (x, log_Y): x the progress variable c [-] or T [K], log_Y = log10 Y_k(t) of the species (spec_label, math text).
 
-    statistic: "bias", mean of error over each bin (diverging colors centered on 0, limits at the 99th percentile
-    of |bias| over the bins), or "scatter", standard deviation of error over each bin (log colors). Bins of less
-    than mincnt points are not shown. Saved to file_name. Returns the values of the bins shown."""
+    statistic, over the errors of each bin:
+    - "bias": mean (diverging colors centered on 0, limits at the 99th percentile of |bias| over the bins);
+    - "scatter": standard deviation (log colors);
+    - "bias_fraction": bias / RMS in [-1, 1], with RMS the root mean square (RMS^2 = bias^2 + scatter^2): +-1 for
+      an error all bias, 0 for a random error (diverging colors, fixed limits [-1, 1]); its square is the share of
+      the mean squared error of the bin due to the bias. A random error gives |bias / RMS| ~ 1/sqrt(mincnt).
+    Bins of less than mincnt points are not shown. Saved to file_name. Returns the values of the bins shown."""
 
     set_paper_style()
 
-    # Value of a bin: mean or standard deviation of its errors, NaN (transparent) below mincnt points
+    # Value of a bin, NaN (transparent) below mincnt points
     def bin_value(values):
         if len(values) < mincnt:
             return np.nan
+
+        # Mean
         if statistic == "bias":
             return np.mean(values)
-        return np.std(values)
+
+        # Standard deviation
+        elif statistic == "scatter":
+            return np.std(values)
+
+        # Mean over root mean square (NaN for errors all zero)
+        else:
+            rms = np.sqrt(np.mean(np.square(values)))
+            return np.mean(values) / rms if rms > 0.0 else np.nan
 
     fig, ax = plt.subplots()
 
-    # Bias: diverging colors, symmetric limits
+    cmap = "viridis" if statistic == "scatter" else "RdBu_r"
+    hb = ax.hexbin(x, log_Y, C=error, reduce_C_function=bin_value, gridsize=gridsize, cmap=cmap)
+    values = np.asarray(hb.get_array())
+    values = values[np.isfinite(values)]
+
+    # Bias: symmetric limits
     if statistic == "bias":
-        hb = ax.hexbin(x, log_Y, C=error, reduce_C_function=bin_value, gridsize=gridsize, cmap="RdBu_r")
-        values = np.asarray(hb.get_array())
-        values = values[np.isfinite(values)]
         vmax = np.percentile(np.abs(values), 99) if len(values) > 0 else 1.0
         hb.set_clim(-max(vmax, LOG_FLOOR), max(vmax, LOG_FLOOR))
 
     # Scatter: log colors, limits from the bins shown (bins of zero scatter are not shown)
-    else:
-        hb = ax.hexbin(x, log_Y, C=error, reduce_C_function=bin_value, gridsize=gridsize, cmap="viridis")
-        values = np.asarray(hb.get_array())
-        values = values[np.isfinite(values)]
+    elif statistic == "scatter":
         positive = values[values > 0.0]
         if len(positive) > 0:
             hb.set_norm(LogNorm(positive.min(), positive.max()))
         else:
             hb.set_norm(LogNorm(LOG_FLOOR, 1.0))
+
+    # Bias fraction: fixed limits, comparable between species and models
+    else:
+        hb.set_clim(-1.0, 1.0)
 
     fig.colorbar(hb, ax=ax, label=error_label)
     ax.set_xlabel(xlabel)

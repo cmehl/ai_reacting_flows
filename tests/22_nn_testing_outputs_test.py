@@ -13,7 +13,8 @@ Check:
 - the a priori check of the hybrid criteria on the validation states (e_sum and e_e against the mean error of
   the step) gives one value per state and writes its two plots.
 - the validation error maps give the bias and scatter of each species of spec_to_plot predicted by the network,
-  against T or, with Prog_var_val in the database, c; in each bin, bias^2 + scatter^2 is the mean squared error.
+  against T or, with Prog_var_val in the database, c; in each bin, bias^2 + scatter^2 is the mean squared error,
+  and the bias fraction bias / RMS is in [-1, 1].
 - run_testing (sections of nn_testing.yaml, networks on CPU with 1 thread) runs the selected series, including 1D premixed and
   diffusion flames, and writes their summaries (errors of each case, mean); evaluate_on_validation_set
   statistics and plots; the 0D simulation errors E_sim per case and per dt in CSV tables, with the
@@ -242,17 +243,19 @@ def test_nn_testing_outputs(tmp_path):
                 n_val = len(f["CLUSTER_0/X_val"])
                 f["CLUSTER_0"].create_dataset("Prog_var_val", data=np.linspace(0.0, 1.0, n_val))
 
-        maps = test.validation_error_maps(folder, gridsize=5)
+        maps = test.validation_error_maps(folder, gridsize=5, mincnt_fraction=10)
         assert list(maps) == ["H2"]
-        bias, scatter = maps["H2"]
-        assert len(bias) > 0 and len(bias) == len(scatter) and np.all(scatter >= 0.0)
-        assert os.path.isfile(os.path.join(folder, "bias_H2.png")) and os.path.isfile(os.path.join(folder, "scatter_H2.png"))
+        bias, scatter, fraction = maps["H2"]
+        assert len(bias) > 0 and len(bias) == len(scatter) == len(fraction) and np.all(scatter >= 0.0)
+        assert np.all(np.abs(fraction) <= 1.0)
+        for name in ["bias_H2.png", "scatter_H2.png", "bias_fraction_H2.png"]:
+            assert os.path.isfile(os.path.join(folder, name))
         assert not os.path.isfile(os.path.join(folder, "bias_N2.png"))
 
 
 def test_validation_error_map(tmp_path):
     # Two points at each place, with errors 2 and 0: in every bin, bias 1 and scatter 1, so that
-    # bias^2 + scatter^2 = 2 = mean of the squared errors (MSE of the bin)
+    # bias^2 + scatter^2 = 2 = mean of the squared errors (MSE of the bin), and bias / RMS = 1 / sqrt(2)
     rng = np.random.default_rng(0)
     n = 2000
     x = np.tile(rng.uniform(0.0, 1.0, n), 2)
@@ -266,6 +269,10 @@ def test_validation_error_map(tmp_path):
     assert len(bias) > 0 and len(bias) == len(scatter)
     assert np.allclose(bias, 1.0) and np.allclose(scatter, 1.0)
     assert np.allclose(bias**2 + scatter**2, np.mean(error**2))
+
+    fraction = plots.plot_validation_error_map(x, log_Y, error, "bias_fraction", *labels, str(tmp_path / "fraction.png"),
+                                               gridsize=5)
+    assert len(fraction) == len(bias) and np.allclose(fraction, 1.0 / np.sqrt(2.0))
     assert (tmp_path / "bias.png").is_file() and (tmp_path / "scatter.png").is_file()
 
 
