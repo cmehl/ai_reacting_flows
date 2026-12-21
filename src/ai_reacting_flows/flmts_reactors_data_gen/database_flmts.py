@@ -922,34 +922,29 @@ class DatabaseFlamelets(object):
 
     def generate_XY_h5(self):
 
-        # Compute X and Y arrays
+        # Compute X and Y arrays: integration over dt shared by all ranks, X and Y on rank 0 only (None on the others)
         self.X, self.Y = self._get_X_Y()
 
-        # Shuffle data — compute the permutation on rank 0 only, then broadcast it
-        # so every rank applies the EXACT same shuffle (otherwise each rank's
-        # np.random call would draw a different permutation independently).
-        if self.rank == 0:
-            # Use a fixed RNG seed so the shuffle is reproducible
-            rng = np.random.default_rng(42)
-            permutation_train = rng.permutation(self.X.shape[0])
-        else:
-            permutation_train = None
-        
-        permutation_train = self.comm.bcast(permutation_train, root=0)
+        # Shuffle and storage by rank 0 only
+        if self.rank != 0:
+            return
+
+        # Shuffle data, with a fixed RNG seed so the shuffle is reproducible
+        rng = np.random.default_rng(42)
+        permutation_train = rng.permutation(self.X.shape[0])
 
         self.X = self.X.iloc[permutation_train].reset_index(drop=True)
         self.Y = self.Y.iloc[permutation_train].reset_index(drop=True)
 
         # Store initial solution in h5 file
-        if self.rank==0:
-            cols = ['Temperature'] + ['Pressure'] + self.species_names + ['Prog_var'] + ['HRR']
-            f = h5py.File(f"{self.folder}/{self.dtb_file}","w")
-            grp = f.create_group("ITERATION_00000")    # naming to be compatible with stochastic database writing
-            dset = grp.create_dataset("X", data=self.X.values)
-            dset.attrs["cols"] = cols
-            dset = grp.create_dataset("Y", data=self.Y.values)
-            dset.attrs["cols"] = cols
-            f.close()
+        cols = ['Temperature'] + ['Pressure'] + self.species_names + ['Prog_var'] + ['HRR']
+        f = h5py.File(f"{self.folder}/{self.dtb_file}","w")
+        grp = f.create_group("ITERATION_00000")    # naming to be compatible with stochastic database writing
+        dset = grp.create_dataset("X", data=self.X.values)
+        dset.attrs["cols"] = cols
+        dset = grp.create_dataset("Y", data=self.Y.values)
+        dset.attrs["cols"] = cols
+        f.close()
 
 
 
@@ -968,6 +963,11 @@ class DatabaseFlamelets(object):
         self.X_cols = X.columns.tolist()
 
         Y_np = self._advance_dt_cfd(X)
+
+        # Results on rank 0 only, which writes the database
+        if self.rank != 0:
+            return None, None
+
         Y_columns = [str(col) + '_Y' for col in cols]
         Y = pd.DataFrame(data=Y_np, columns = Y_columns)
         self.Y_cols = Y.columns.tolist()
@@ -1038,10 +1038,13 @@ class DatabaseFlamelets(object):
             Y_local[k_local, 3 + self.nb_spec] = -1.0 # We add progvar to the dataset but we set meaningless value as it is not needed later
             Y_local[k_local, 4 + self.nb_spec] = -1.0 # We add hrr to the dataset but we set meaningless value as it is not needed later
 
-        # Gather local results + their global row indices on every rank
-        # (Allgather so every rank ends up with the full Y, ready to use)
-        all_Y_local = self.comm.allgather(Y_local)
-        all_indices = self.comm.allgather(local_indices)
+        # Gather local results + their global row indices on rank 0 only, which writes the database
+        # (the full Y on every rank would multiply its memory by the number of ranks)
+        all_Y_local = self.comm.gather(Y_local, root=0)
+        all_indices = self.comm.gather(local_indices, root=0)
+
+        if self.rank != 0:
+            return None
 
         Y = np.empty((n_rows, n_cols))
         for Y_chunk, idx_chunk in zip(all_Y_local, all_indices):
