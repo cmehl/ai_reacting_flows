@@ -821,7 +821,10 @@ class DatabaseFlamelets(object):
         its flamelet state.
         """
 
-        self.df_flamelet = self.df.copy()
+        # Flamelet states before augmentation, for the scatter plot of rank 0 (a copy on every rank would multiply
+        # its memory by the number of ranks)
+        if self.rank == 0:
+            self.df_flamelet = self.df.copy()
 
         gas = ct.Solution(self.mech_file)
 
@@ -838,9 +841,9 @@ class DatabaseFlamelets(object):
                                          df_reac[gas.species_names].to_numpy(dtype=float), elements_matrix, i_N2)
 
 
-        # Split row indices across ranks
-        rows = list(self.df.iterrows())
-        rows_local = rows[self.rank::self.size]    
+        # Split row indices across ranks: rows of the database read from a numpy array (iterrows would create one
+        # pandas Series of Python objects per state, on every rank). The index of self.df is 0, ..., n-1.
+        values = self.df.to_numpy(dtype=float)
 
         local_rows_new = []
         local_idx_new = []
@@ -848,14 +851,16 @@ class DatabaseFlamelets(object):
         # Data augmentation based on the work of Ding et al. (HFRD method)
         # Subtelty here: when you do that i correspond to the original row index; and therefore by saving i we are able to rebuild 
         # df_augmented with the rows having same positions than original dataframe
-        for i, row in rows_local: 
+        for i in range(self.rank, len(values), self.size):
+
+            row = values[i]
 
             rng = np.random.default_rng(42 + i) # per row rng needed to avoid processor dependent results
 
-            T = row.iloc[0]
-            p = row.iloc[1]
-            Yk = row.iloc[2:2 + self.nb_spec].values.astype(float)
-            i_reac = row.iloc[5 + self.nb_spec]
+            T = row[0]
+            p = row[1]
+            Yk = row[2:2 + self.nb_spec]
+            i_reac = row[5 + self.nb_spec]
 
             perturbed = perturb_state(T, Yk, bounds[i_reac], elements_matrix, i_N2, rng)
             if perturbed is None:
@@ -881,10 +886,10 @@ class DatabaseFlamelets(object):
             row_new[2 + self.nb_spec] = hnew
             # Progress variable of the flamelet state: its normalisation (unburnt and equilibrium states of
             # the flamelet) is not defined for the new state. It is only used to undersample the database
-            row_new[3 + self.nb_spec] = row.iloc[3 + self.nb_spec]
+            row_new[3 + self.nb_spec] = row[3 + self.nb_spec]
             row_new[4 + self.nb_spec] = hrr_new
-            row_new[5 + self.nb_spec] = row.iloc[5 + self.nb_spec]
-            row_new[6 + self.nb_spec] = row.iloc[6 + self.nb_spec]
+            row_new[5 + self.nb_spec] = row[5 + self.nb_spec]
+            row_new[6 + self.nb_spec] = row[6 + self.nb_spec]
 
             local_rows_new.append(row_new)
             local_idx_new.append(i)
@@ -922,34 +927,29 @@ class DatabaseFlamelets(object):
 
     def generate_XY_h5(self):
 
-        # Compute X and Y arrays
+        # Compute X and Y arrays: integration over dt shared by all ranks, X and Y on rank 0 only (None on the others)
         self.X, self.Y = self._get_X_Y()
 
-        # Shuffle data — compute the permutation on rank 0 only, then broadcast it
-        # so every rank applies the EXACT same shuffle (otherwise each rank's
-        # np.random call would draw a different permutation independently).
-        if self.rank == 0:
-            # Use a fixed RNG seed so the shuffle is reproducible
-            rng = np.random.default_rng(42)
-            permutation_train = rng.permutation(self.X.shape[0])
-        else:
-            permutation_train = None
-        
-        permutation_train = self.comm.bcast(permutation_train, root=0)
+        # Shuffle and storage by rank 0 only
+        if self.rank != 0:
+            return
+
+        # Shuffle data, with a fixed RNG seed so the shuffle is reproducible
+        rng = np.random.default_rng(42)
+        permutation_train = rng.permutation(self.X.shape[0])
 
         self.X = self.X.iloc[permutation_train].reset_index(drop=True)
         self.Y = self.Y.iloc[permutation_train].reset_index(drop=True)
 
         # Store initial solution in h5 file
-        if self.rank==0:
-            cols = ['Temperature'] + ['Pressure'] + self.species_names + ['Prog_var'] + ['HRR']
-            f = h5py.File(f"{self.folder}/{self.dtb_file}","w")
-            grp = f.create_group("ITERATION_00000")    # naming to be compatible with stochastic database writing
-            dset = grp.create_dataset("X", data=self.X.values)
-            dset.attrs["cols"] = cols
-            dset = grp.create_dataset("Y", data=self.Y.values)
-            dset.attrs["cols"] = cols
-            f.close()
+        cols = ['Temperature'] + ['Pressure'] + self.species_names + ['Prog_var'] + ['HRR']
+        f = h5py.File(f"{self.folder}/{self.dtb_file}","w")
+        grp = f.create_group("ITERATION_00000")    # naming to be compatible with stochastic database writing
+        dset = grp.create_dataset("X", data=self.X.values)
+        dset.attrs["cols"] = cols
+        dset = grp.create_dataset("Y", data=self.Y.values)
+        dset.attrs["cols"] = cols
+        f.close()
 
 
 
@@ -968,6 +968,11 @@ class DatabaseFlamelets(object):
         self.X_cols = X.columns.tolist()
 
         Y_np = self._advance_dt_cfd(X)
+
+        # Results on rank 0 only, which writes the database
+        if self.rank != 0:
+            return None, None
+
         Y_columns = [str(col) + '_Y' for col in cols]
         Y = pd.DataFrame(data=Y_np, columns = Y_columns)
         self.Y_cols = Y.columns.tolist()
@@ -1038,10 +1043,13 @@ class DatabaseFlamelets(object):
             Y_local[k_local, 3 + self.nb_spec] = -1.0 # We add progvar to the dataset but we set meaningless value as it is not needed later
             Y_local[k_local, 4 + self.nb_spec] = -1.0 # We add hrr to the dataset but we set meaningless value as it is not needed later
 
-        # Gather local results + their global row indices on every rank
-        # (Allgather so every rank ends up with the full Y, ready to use)
-        all_Y_local = self.comm.allgather(Y_local)
-        all_indices = self.comm.allgather(local_indices)
+        # Gather local results + their global row indices on rank 0 only, which writes the database
+        # (the full Y on every rank would multiply its memory by the number of ranks)
+        all_Y_local = self.comm.gather(Y_local, root=0)
+        all_indices = self.comm.gather(local_indices, root=0)
+
+        if self.rank != 0:
+            return None
 
         Y = np.empty((n_rows, n_cols))
         for Y_chunk, idx_chunk in zip(all_Y_local, all_indices):
