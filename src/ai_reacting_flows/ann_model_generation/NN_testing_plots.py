@@ -391,6 +391,56 @@ def plot_validation_errors(diff, i_cluster, folder, max_points_scatter=50000):
     plt.close(fig)
 
 
+def plot_validation_error_map(x, log_Y, error, statistic, xlabel, spec_label, error_label, file_name, gridsize=50,
+                              mincnt=10):
+    """Map of the errors of one network output on the validation points, in hexagonal bins of the plane
+    (x, log_Y): x the progress variable c [-] or T [K], log_Y = log10 Y_k(t) of the species (spec_label, math text).
+
+    statistic: "bias", mean of error over each bin (diverging colors centered on 0, limits at the 99th percentile
+    of |bias| over the bins), or "scatter", standard deviation of error over each bin (log colors). Bins of less
+    than mincnt points are not shown. Saved to file_name. Returns the values of the bins shown."""
+
+    set_paper_style()
+
+    # Value of a bin: mean or standard deviation of its errors, NaN (transparent) below mincnt points
+    def bin_value(values):
+        if len(values) < mincnt:
+            return np.nan
+        if statistic == "bias":
+            return np.mean(values)
+        return np.std(values)
+
+    fig, ax = plt.subplots()
+
+    # Bias: diverging colors, symmetric limits
+    if statistic == "bias":
+        hb = ax.hexbin(x, log_Y, C=error, reduce_C_function=bin_value, gridsize=gridsize, cmap="RdBu_r")
+        values = np.asarray(hb.get_array())
+        values = values[np.isfinite(values)]
+        vmax = np.percentile(np.abs(values), 99) if len(values) > 0 else 1.0
+        hb.set_clim(-max(vmax, LOG_FLOOR), max(vmax, LOG_FLOOR))
+
+    # Scatter: log colors, limits from the bins shown (bins of zero scatter are not shown)
+    else:
+        hb = ax.hexbin(x, log_Y, C=error, reduce_C_function=bin_value, gridsize=gridsize, cmap="viridis")
+        values = np.asarray(hb.get_array())
+        values = values[np.isfinite(values)]
+        positive = values[values > 0.0]
+        if len(positive) > 0:
+            hb.set_norm(LogNorm(positive.min(), positive.max()))
+        else:
+            hb.set_norm(LogNorm(LOG_FLOOR, 1.0))
+
+    fig.colorbar(hb, ax=ax, label=error_label)
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(rf"$\log_{{10}} Y_{{{spec_label}}}(t)$ [-]")
+    fig.tight_layout()
+    fig.savefig(file_name)
+    plt.close(fig)
+
+    return values
+
+
 def plot_hybrid_criterion(E, proxy, T, tol, proxy_label, file_name, folder, max_points_scatter=50000):
     """Scatter plot of a conservation error proxy of the hybrid ANN/CVODE model against the error E of the
     ANN step (as Fig. 12 of Mehl & Aubagnac-Karkar 2023), colored by the temperature T [K] at t.
