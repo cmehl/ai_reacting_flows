@@ -12,6 +12,9 @@ Check:
   (sim_test_*.csv of a flamelets database) one case per row of the file and per value of the other lists.
 - the a priori check of the hybrid criteria on the validation states (e_sum and e_e against the mean error of
   the step) gives one value per state and writes its two plots.
+- the validation error maps give the bias and scatter of each species of spec_to_plot predicted by the network,
+  against T or, with Prog_var_val in the database, c; in each bin, bias^2 + scatter^2 is the mean squared error,
+  and the bias fraction bias / RMS is in [-1, 1].
 - run_testing (sections of nn_testing.yaml, networks on CPU with 1 thread) runs the selected series, including 1D premixed and
   diffusion flames, and writes their summaries (errors of each case, mean); evaluate_on_validation_set
   statistics and plots; the 0D simulation errors E_sim per case and per dt in CSV tables, with the
@@ -34,6 +37,7 @@ import torch
 from ai_reacting_flows.ann_model_generation.NN_manager import NN_manager
 from ai_reacting_flows.ann_model_generation.NN_testing import NNTesting, series_cases, read_conditions_file
 import ai_reacting_flows.ann_model_generation.NN_testing_metrics as metrics
+import ai_reacting_flows.ann_model_generation.NN_testing_plots as plots
 import ai_reacting_flows.tools.transforms as transforms
 from h2_learning_database import write_h2_learning_database, dt, pressure
 
@@ -228,6 +232,48 @@ def test_nn_testing_outputs(tmp_path):
     assert np.all(E >= 0.0) and np.all(e_sum >= 0.0) and np.all(e_e >= 0.0)
     for name in ["hybrid_e_sum.png", "hybrid_e_elements.png"]:
         assert os.path.isfile(os.path.join(output, "plots_validation", name))
+
+    # Error maps of the validation set: bias and scatter for the species of spec_to_plot predicted by the network
+    # (H2, not N2), x axis T as this database has no progress variable, then c once Prog_var_val is added (coarse
+    # bins: 64 validation points)
+    folder = os.path.join(output, "validation_error_maps")
+    for with_progvar in [False, True]:
+        if with_progvar:
+            with h5py.File(os.path.join(test.inference.dataset_path, "training_data.h5"), "a") as f:
+                n_val = len(f["CLUSTER_0/X_val"])
+                f["CLUSTER_0"].create_dataset("Prog_var_val", data=np.linspace(0.0, 1.0, n_val))
+
+        maps = test.validation_error_maps(folder, gridsize=5, mincnt_fraction=10)
+        assert list(maps) == ["H2"]
+        bias, scatter, fraction = maps["H2"]
+        assert len(bias) > 0 and len(bias) == len(scatter) == len(fraction) and np.all(scatter >= 0.0)
+        assert np.all(np.abs(fraction) <= 1.0)
+        for name in ["bias_H2.png", "scatter_H2.png", "bias_fraction_H2.png"]:
+            assert os.path.isfile(os.path.join(folder, name))
+        assert not os.path.isfile(os.path.join(folder, "bias_N2.png"))
+
+
+def test_validation_error_map(tmp_path):
+    # Two points at each place, with errors 2 and 0: in every bin, bias 1 and scatter 1, so that
+    # bias^2 + scatter^2 = 2 = mean of the squared errors (MSE of the bin), and bias / RMS = 1 / sqrt(2)
+    rng = np.random.default_rng(0)
+    n = 2000
+    x = np.tile(rng.uniform(0.0, 1.0, n), 2)
+    log_Y = np.tile(rng.uniform(-6.0, -1.0, n), 2)
+    error = np.concatenate([np.full(n, 2.0), np.zeros(n)])
+
+    labels = ("$c$ [-]", "H_{2}", "error [-]")
+    bias = plots.plot_validation_error_map(x, log_Y, error, "bias", *labels, str(tmp_path / "bias.png"), gridsize=5)
+    scatter = plots.plot_validation_error_map(x, log_Y, error, "scatter", *labels, str(tmp_path / "scatter.png"), gridsize=5)
+
+    assert len(bias) > 0 and len(bias) == len(scatter)
+    assert np.allclose(bias, 1.0) and np.allclose(scatter, 1.0)
+    assert np.allclose(bias**2 + scatter**2, np.mean(error**2))
+
+    fraction = plots.plot_validation_error_map(x, log_Y, error, "bias_fraction", *labels, str(tmp_path / "fraction.png"),
+                                               gridsize=5)
+    assert len(fraction) == len(bias) and np.allclose(fraction, 1.0 / np.sqrt(2.0))
+    assert (tmp_path / "bias.png").is_file() and (tmp_path / "scatter.png").is_file()
 
 
 def test_nn_testing_failed_cases(tmp_path):

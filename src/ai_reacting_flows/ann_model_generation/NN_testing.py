@@ -858,6 +858,7 @@ class NNTesting():
                 self.evaluate_on_validation_set(max_points_scatter=validation["max_points_scatter"])
                 self.hybrid_criteria_on_validation_set(os.path.join(self.output_folder, "plots_validation"),
                                                     validation["max_points_scatter"])
+                self.validation_error_maps(os.path.join(self.output_folder, "validation_error_maps"))
 
             benchmark = self.testing_parameters["speedup_benchmark"]
             if benchmark["run"]:
@@ -1520,6 +1521,94 @@ class NNTesting():
         return T, Y, Y_ref, dt, clusters
 
 
+    def _validation_output_errors(self):
+        """Errors of the network outputs on the validation points of each cluster, in scaled space (what the loss
+        sees): list over the clusters of (n_val, n_species_ANN) arrays, network output minus target, raw network
+        output (before the element projection)."""
+
+        self._load_validation_data()
+
+        errors = []
+        for i_cluster, (X_val, Y_val) in enumerate(zip(self._X_val, self._Y_val)):
+            X_val_t = torch.tensor(X_val, dtype=torch.float64).to(self.inference.device)
+
+            with torch.no_grad():
+                Y_pred = self.inference.models_list[i_cluster](X_val_t).cpu().numpy()
+
+            errors.append(Y_pred - Y_val)
+
+        return errors
+
+
+    def validation_error_maps(self, folder, gridsize=50, mincnt=10, mincnt_fraction=50):
+        """Maps of the errors of the network outputs on the validation points, per species of spec_to_plot
+        predicted by the network: hexagonal bins in the plane (c, log10 Y_k(t)), with c the progress variable [-]
+        of the points (Prog_var_val of training_data.h5), or T [K] at t for databases processed before it was
+        stored.
+
+        Error of point i for species k, in transformed units (the unit of the network output before scaling,
+        comparable between clusters): e_k,i = (y_pred - y_target)_k,i * sigma_k, with sigma_k the standard deviation
+        of the output scaler of the cluster of the point. The output is the increment over dt of the transformed
+        Y_k (e.g. log Y_k) with output_omegas, the transformed Y_k(t+dt) otherwise. e > 0: Y_k(t+dt) predicted too
+        high (the transforms increase with Y_k).
+
+        In each bin b of N_b >= mincnt points (gridsize bins along x): bias = mean of e_k over the bin, scatter =
+        standard deviation of e_k over the bin, with bias^2 + scatter^2 = mean of e_k^2 (MSE of the bin). Bias
+        fraction = bias / RMS in [-1, 1] (RMS^2 = bias^2 + scatter^2): +-1 for a systematic error, 0 for a random
+        one, in bins of N_b >= mincnt_fraction points (a random error gives |bias / RMS| ~ 1/sqrt(N_b)).
+
+        Writes bias_<species>.png, scatter_<species>.png and bias_fraction_<species>.png in folder (recreated).
+        Returns {species: (bias, scatter, bias_fraction)}, values of the bins shown."""
+
+        inf = self.inference
+        plots.new_folder(folder)
+
+        # Errors in transformed units, all clusters (same order of the points as _validation_states)
+        errors = [diff * inf.Yscaler_list[i_cluster][:, 1] for i_cluster, diff in enumerate(self._validation_output_errors())]
+        errors = np.concatenate(errors)
+
+        # States at t: Y_k for the y axis, T for databases without progress variable
+        T, Y, _, _, _ = self._validation_states()
+
+        # Progress variable of the validation points, None if a cluster does not have it
+        with h5py.File(f"{inf.dataset_path:s}/training_data.h5", 'r') as h5file_r:
+            groups = [h5file_r[f"CLUSTER_{i_cluster}"] for i_cluster in range(inf.nb_clusters)]
+            if all("Prog_var_val" in grp for grp in groups):
+                x, xlabel = np.concatenate([grp["Prog_var_val"][:] for grp in groups]), "$c$ [-]"
+            else:
+                x, xlabel = T, "$T$ [K]"
+
+        # Name of the network output in the labels of the color bars
+        output_name = r"\tilde{{Y}}_{{{spec}}}(t+dt)"
+        if inf.output_omegas:
+            output_name = r"\Delta\tilde{{Y}}_{{{spec}}}"
+
+        maps = {}
+        for spec in self.spec_to_plot:
+
+            # Species not predicted by the network (N2 without N chemistry)
+            if spec not in inf.spec_list_ANN:
+                continue
+
+            k = inf.spec_list_ANN.index(spec)
+            log_Y = np.log10(np.maximum(Y[:, inf.spec_list_ref.index(spec)], max(inf.threshold, plots.LOG_FLOOR)))
+            name = output_name.format(spec=plots.species_math(spec))
+
+            bias = plots.plot_validation_error_map(x, log_Y, errors[:, k], "bias", xlabel, plots.species_math(spec),
+                                                   f"Bias of ${name}$ [-]", os.path.join(folder, f"bias_{spec}.png"),
+                                                   gridsize, mincnt)
+            scatter = plots.plot_validation_error_map(x, log_Y, errors[:, k], "scatter", xlabel, plots.species_math(spec),
+                                                      f"Scatter of ${name}$ [-]", os.path.join(folder, f"scatter_{spec}.png"),
+                                                      gridsize, mincnt)
+            fraction = plots.plot_validation_error_map(x, log_Y, errors[:, k], "bias_fraction", xlabel,
+                                                       plots.species_math(spec), f"Bias / RMS of ${name}$ [-]",
+                                                       os.path.join(folder, f"bias_fraction_{spec}.png"), gridsize,
+                                                       mincnt_fraction)
+            maps[spec] = (bias, scatter, fraction)
+
+        return maps
+
+
     def hybrid_criteria_on_validation_set(self, folder, max_points_scatter=50000):
         """A priori check of the conservation errors of the hybrid ANN/CVODE model (see NN_inference.use_cvode) on
         the validation states, as Fig. 12 of Mehl & Aubagnac-Karkar, Phys. Fluids 35, 067115 (2023),
@@ -1589,25 +1678,9 @@ class NNTesting():
 
         all_stats = []
 
-        for i_cluster in range(self.inference.nb_clusters):
-            X_val = self._X_val[i_cluster]
-            Y_val = self._Y_val[i_cluster]
-
-            # Convert to torch tensors on the correct device
-            X_val_t = torch.tensor(X_val, dtype=torch.float64).to(self.inference.device)
-            Y_val_t = torch.tensor(Y_val, dtype=torch.float64).to(self.inference.device)
-
-            # Model and scalers for current cluster
-            model = self.inference.models_list[i_cluster]
+        for i_cluster, diff_scaled in enumerate(self._validation_output_errors()):
 
             std_Y = self.inference.Yscaler_list[i_cluster][:, 1]
-
-            # Forward pass
-            with torch.no_grad():
-                Y_pred_t = model(X_val_t)
-
-            # Prediction errors in scaled space
-            diff_scaled = (Y_pred_t - Y_val_t).detach().cpu().numpy()
 
             # Statistics for this cluster, in scaled and unscaled spaces
             all_stats.append({"cluster": i_cluster, **metrics.validation_errors(diff_scaled, std_Y)})
