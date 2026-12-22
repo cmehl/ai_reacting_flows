@@ -9,6 +9,7 @@ Models and algorithms used in ARF, with their equations. The [README](../README.
 + [Element conservation of the ANN mass fractions (`yk_renormalization`)](#element-conservation-of-the-ann-mass-fractions-yk_renormalization)
 + [Hybrid ANN/CVODE model (`hybrid_ann_cvode`)](#hybrid-anncvode-model-hybrid_ann_cvode)
 + [Inactive states (`skip_inactive`)](#inactive-states-skip_inactive)
++ [Floor margin of the targets (`floor_margin`)](#floor-margin-of-the-targets-floor_margin)
 + [Rollout training](#rollout-training)
 + [Element projection in training](#element-projection-in-training)
 + [Loss weighting](#loss-weighting)
@@ -154,6 +155,20 @@ $$\max_k \frac{\Delta Y_k}{\max(Y_k, Y_{floor})} > 10^{-3}, \qquad Y_{floor} = 1
 This is the relative change $|d \ln Y_k| = dt / \tau_k$, with $\tau_k = \rho Y_k / |\dot w_k W_k|$ the chemical time of species $k$: a state is integrated as soon as one species evolves on a time shorter than $1000\,dt$, however small its mass fraction. It sees the induction period of autoignition, where the radicals grow exponentially from near zero, which an absolute test on $\Delta Y_k$ freezes. It does not see slow chemistry such as NO in burnt gas ($\tau_k \gg 1000\,dt$).
 
 In a multi-dt database, a point is removed if it is inactive at its largest $dt$ (its outputs at all $dt$ are stored together).
+
+# Floor margin of the targets (`floor_margin`)
+
+With the log transform and `output_omegas`, the input of species $k$ is $x_k = \ln\max(Y_k(t), Y_{thr})$, with $Y_{thr}$ the `threshold`, the target is $\Delta_k = \ln\max(Y_k(t+dt), Y_{thr}) - x_k$, and the ANN step gives $Y_k(t+dt) = \exp(x_k + \hat\Delta_k)$, clipped again to $Y_{thr}$ at the input of the next step.
+
+A species that stays below the threshold (most trace species in burnt gases) has the target $\Delta_k = 0$. In an autonomous run, the floor then acts as a ratchet: a negative error of the network puts the species below $Y_{thr}$, and the clip of the next input erases it; a positive error puts it above $Y_{thr}$, and the next input keeps it. Even without bias, the species climbs off the floor, into states the database never had (trace species above the threshold in burnt gases), where the network can amplify it. Example (C2H5OH, Marinov, 0D ignition, $dt = 10^{-6}$ s): after ignition, C2H3 grows from $10^{-10}$ to $7 \cdot 10^{-3}$ in 170 steps; the element projection takes its carbon from CO, the endothermic C2H3 cools the gas, and the temperature becomes negative. Putting the species below the threshold back on the floor after each step keeps the same run within a few K of CVODE.
+
+With `floor_margin` $m > 0$, the floor of the outputs is $m$ below the floor of the inputs:
+
+$$\Delta_k = \ln\max(Y_k(t+dt), Y_{thr} e^{-m}) - \ln\max(Y_k(t), Y_{thr})$$
+
+A species that stays below the threshold has the target $-m$: as long as the error of the network on it is smaller than $m$, the step puts it below $Y_{thr}$ and the clip of the next input puts it back on the floor, which becomes stable. Species that rise through the threshold (induction of autoignition) keep their targets; species that fall through it have their target lowered by at most $m$. $m$ must be larger than the error of the network on the floored species (about $10^{-2}$ per step in the example) and small compared to the standard deviation of their increments (0.1 to 0.3), which sets the output scaler; $m = 0.1$ is a factor $e^{-0.1} \approx 0.9$.
+
+The inputs and the inference are unchanged (inference does not use the floor of the outputs). The diagnostics that rebuild the targets (element projection in training, $\Omega$ of processing and testing, output standard deviations) use the same floor.
 
 # Rollout training
 

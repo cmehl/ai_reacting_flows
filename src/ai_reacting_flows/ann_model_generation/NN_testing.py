@@ -1309,7 +1309,7 @@ class NNTesting():
         Y_t_old = transforms.transform_species(states_old[:, 1:][:, cols], inf.spec_list_ANN, inf.log_transform_Y,
                                                inf.threshold, inf.lambda_bct, inf.log_excluded_species)
         Y_t_new = transforms.transform_species(states_new[:, 1:][:, cols], inf.spec_list_ANN, inf.log_transform_Y,
-                                               inf.threshold, inf.lambda_bct, inf.log_excluded_species)
+                                               inf.threshold_Y, inf.lambda_bct, inf.log_excluded_species)
 
         clusters = self._clusters_of_states(states_old, dt, pressure, Yc_u)
         std = np.array([inf.Yscaler_list[i_cluster][:, 1] for i_cluster in clusters])

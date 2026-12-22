@@ -79,6 +79,10 @@ class LearningDatabase(object):
         self.with_N_chemistry = data_processing["with_N_chemistry"]
         self.lambda_bct = data_processing.get("lambda_bct", 0.1)   # Box-Cox parameter (same default in NN_manager and NNTesting)
 
+        # Floor margin m [-] of the increment targets (log outputs): output floor threshold * exp(-m), see docs/theory.md
+        self.floor_margin = data_processing.get("floor_margin", 0.0)
+        self.threshold_Y = self.threshold * np.exp(-self.floor_margin)
+
         # Optional list of species to keep on the original (linear) scale
         # even when log/Box–Cox transforms are active. This generalizes the
         # previous hard-coded N2 behavior.
@@ -814,7 +818,7 @@ class LearningDatabase(object):
         species = [spec for spec in self.species_names if self.with_N_chemistry or spec != "N2"]
         Y_t = transforms.transform_species(self.X[species].values, species, self.log_transform_Y, self.threshold,
                                            self.lambda_bct, self.log_excluded_species)
-        Y_t_dt = transforms.transform_species(self.Y[species].values, species, self.log_transform_Y, self.threshold,
+        Y_t_dt = transforms.transform_species(self.Y[species].values, species, self.log_transform_Y, self.threshold_Y,
                                               self.lambda_bct, self.log_excluded_species)
         omega = Y_t_dt - Y_t
 
@@ -1055,7 +1059,9 @@ class LearningDatabase(object):
             # Clip before transformation (threshold for log, 0 for Box-Cox), as in tools/transforms.py
             # shared with training and inference. log_excluded_species are kept on their original scales.
             X_p[cols_to_log_X] = transforms.clip(X_p[cols_to_log_X], self.log_transform_X, self.threshold)
-            Y_p[cols_to_log_Y] = transforms.clip(Y_p[cols_to_log_Y], self.log_transform_Y, self.threshold)
+            # Outputs: floor threshold_Y below the floor of the inputs (floor_margin), so that the target of a species
+            # staying below the threshold is -floor_margin instead of 0
+            Y_p[cols_to_log_Y] = transforms.clip(Y_p[cols_to_log_Y], self.log_transform_Y, self.threshold_Y)
 
             # Rollout targets: states at t+k*dt, transformed as Y, never as differences nor scaled (the rollout loss
             # compares absolute states, see docs/theory.md). Y_N2: N2 at t, constant if not predicted, for cp in the
@@ -1213,6 +1219,7 @@ class LearningDatabase(object):
             "log_transform_Y": self.log_transform_Y,
             "lambda_bct": self.lambda_bct,
             "threshold": self.threshold,
+            "floor_margin": self.floor_margin,
             "output_omegas": self.output_omegas,
             "with_N_chemistry": self.with_N_chemistry,
             "log_excluded_species": list(self.log_excluded_species),
@@ -1391,7 +1398,7 @@ class LearningDatabase(object):
             y_t = transforms.transform_species(X.loc[in_cluster, species].values, species, self.log_transform_Y,
                                                self.threshold, self.lambda_bct, self.log_excluded_species)
             y_new = transforms.transform_species(Y.loc[in_cluster, species].values, species, self.log_transform_Y,
-                                                 self.threshold, self.lambda_bct, self.log_excluded_species)
+                                                 self.threshold_Y, self.lambda_bct, self.log_excluded_species)
             sigma_Y = y_new.std(axis=0)
             sigma_dY = (y_new - y_t).std(axis=0)
 
@@ -1484,6 +1491,11 @@ class LearningDatabase(object):
 
         if self.rollout and self.dt_var:
             sys.exit("ERROR: rollout is done with a constant dt, it cannot be used with dt_var !")
+
+        # Floor margin: only for increments of log mass fractions
+        if self.floor_margin > 0.0:
+            if not (self.output_omegas and self.log_transform_Y == 1):
+                sys.exit("ERROR: floor_margin needs output_omegas and log_transform_Y: 1 !")
 
     # 2-D joint PDF plotting of two variable
     def scatter_Omega_progvar(self, max_points=50000, seed=1991):

@@ -355,6 +355,7 @@ Cases are sampled in the given bounds with Latin hypercube sampling.
 | `database_params.fuel`, `database_params.mech_file` | Fuel and mechanism |
 | `data_processing.log_transform_X`, `log_transform_Y` | 0: none, 1: log, 2: Box-Cox (with `lambda_bct`, optional, default 0.1). `log_transform_Y` > 0 needs `log_transform_X` > 0; with `output_omegas`, both must be the same transform (or `log_transform_Y: 0`) |
 | `data_processing.threshold` | Mass fractions are clipped to this value before log transform (to 0 before Box-Cox) |
+| `data_processing.floor_margin` | Margin $m$ [-] of the floor of the outputs below `threshold`, with `output_omegas` and `log_transform_Y: 1` (optional, default 0): targets $\ln\max(Y_k(t+dt), \text{threshold}\,e^{-m}) - \ln\max(Y_k(t), \text{threshold})$, so that a species staying below the threshold has target $-m$ instead of 0 and the floor is stable in an autonomous run ([theory](docs/theory.md#floor-margin-of-the-targets-floor_margin)). Inference is unchanged. Example: `0.1` |
 | `data_processing.T_threshold` | States below this temperature [K] are removed |
 | `data_processing.output_omegas` | If `true`, outputs are $Y_k(t+dt)-Y_k(t)$ instead of $Y_k(t+dt)$ |
 | `data_processing.with_N_chemistry` | If `false`, N2 is removed from inputs and outputs |

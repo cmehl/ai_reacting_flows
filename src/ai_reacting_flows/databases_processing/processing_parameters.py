@@ -9,8 +9,9 @@ such attributes: their parameters are then read from the YAML files, as before.
 Parameters (keys of the dictionary):
     dt_var, rollout, fuel                        database_params of dtb_processing.yaml
     log_transform_X, log_transform_Y, lambda_bct,
-    threshold, output_omegas, with_N_chemistry,
-    log_excluded_species                         data_processing of dtb_processing.yaml
+    threshold, floor_margin, output_omegas,
+    with_N_chemistry, log_excluded_species       data_processing of dtb_processing.yaml (floor_margin: 0 for
+                                                 databases processed before it was introduced)
     clustering_method, clusterize_on, nb_clusters data_clustering of dtb_processing.yaml
     pv_species                                   generation parameters (dtb_params.yaml or dtb_params_flmts.yaml)
 
@@ -101,6 +102,7 @@ def _read_yaml_parameters(dataset_path, run_folder):
         "log_transform_Y": data_processing["log_transform_Y"],
         "lambda_bct": data_processing.get("lambda_bct", 0.1),
         "threshold": data_processing["threshold"],
+        "floor_margin": data_processing.get("floor_margin", 0.0),
         "output_omegas": data_processing["output_omegas"],
         "with_N_chemistry": data_processing["with_N_chemistry"],
         "log_excluded_species": data_processing.get("log_excluded_species", []),

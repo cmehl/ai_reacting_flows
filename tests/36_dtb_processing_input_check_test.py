@@ -22,6 +22,7 @@ def database(log_transform_X, log_transform_Y, output_omegas):
     dtb.output_omegas = output_omegas
     dtb.rollout = False
     dtb.dt_var = False
+    dtb.floor_margin = 0.0
 
     return dtb
 

@@ -65,6 +65,8 @@ class NN_manager():
         self.dt_var = params["dt_var"]
         self.rollout = params.get("rollout", False)   # Databases processed before rollout do not have this parameter
         self.threshold = params["threshold"]
+        # Floor of the outputs [-], below the floor of the inputs with floor_margin (0 for older databases)
+        self.threshold_Y = self.threshold * np.exp(-params.get("floor_margin", 0.0))
         self.remove_N2 = not params["with_N_chemistry"]
         self.log_transform_X = params["log_transform_X"]
         self.log_transform_Y = params["log_transform_Y"]
@@ -378,7 +380,7 @@ class NN_manager():
 
         Y_projected = project_elements(Y_old, Y_new, self.a_Ai, self.c_Ai)
         y_t = transforms.Yk_to_output(x_species_t, Y_projected, self.species_ANN, self.output_omegas, self.log_transform_X,
-                                      self.log_transform_Y, self.threshold, self.lambda_bct, self.log_excluded_species)
+                                      self.log_transform_Y, self.threshold_Y, self.lambda_bct, self.log_excluded_species)
 
         return Y_projected, transforms.scale(y_t, Yscaler_mean, Yscaler_std)
 
