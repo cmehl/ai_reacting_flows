@@ -13,6 +13,7 @@ data_processing:
   log_transform_X: 1
   log_transform_Y: 1
   threshold: 1.0e-20          # As NH3_0D_REACTORS: NOx traces kept
+  floor_margin: 0.0           # Target -m of species staying below threshold (docs/theory.md; default 0: none)
   T_threshold: 600.0
   output_omegas: true
   with_N_chemistry: true      # N2 predicted: it reacts with NH3 and NOx
