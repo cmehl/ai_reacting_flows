@@ -6,13 +6,16 @@ Check, with the increments |ln Y_k(t+dt) - ln Y_k(t)| of the radicals over one d
 - without relaxation, the perturbed states have increments much larger than the simulated states (factor > 10);
 - with relaxation, their increments are those of the simulated states (factor < 3);
 - the relaxation conserves the mass fractions of elements and the enthalpy, and keeps most of the temperature
-  perturbation (the slow variables stay displaced).
+  perturbation (the slow variables stay displaced);
+- if CVODE fails (forced failure), the relaxation is done again with atol = 1e-20; if it fails again, relax_state
+  returns None.
 
 Independent of the other tests.
 """
 import numpy as np
 import cantera as ct
 
+from ai_reacting_flows.tools import hfrd
 from ai_reacting_flows.tools.hfrd import hfrd_bounds, perturb_state, relax_state
 from ai_reacting_flows.tools.utilities import get_elements_matrix
 from h2_learning_database import ignition_states, mech_file
@@ -89,3 +92,43 @@ def test_relaxation_conservation():
         kept_T.append((T_relax - T0_relax) / (T - T0))
 
     assert np.median(kept_T) > 0.9
+
+
+def failing_reactor_net(nb_failures):
+    """ReactorNet of Cantera whose nb_failures first instances fail in advance, as CVODE on a stiff state."""
+    count = {"created": 0}
+
+    class FailingReactorNet(ct.ReactorNet):
+        def __init__(self, reactors):
+            super().__init__(reactors)
+            count["created"] += 1
+            self.fails = count["created"] <= nb_failures
+
+        def advance(self, time):
+            if self.fails:
+                raise ct.CanteraError("forced CVODE failure")
+            return super().advance(time)
+
+    return FailingReactorNet
+
+
+def test_relaxation_failure(monkeypatch):
+    _, perturbed, gas, _, _ = states()
+    T, Y = perturbed[0]
+
+    # Reference: relaxation with atol = 1e-20
+    gas.TPY = T, P, Y
+    sim = ct.ReactorNet([ct.IdealGasConstPressureReactor(gas)])
+    sim.atol = 1.0e-20
+    sim.advance(N_RELAX * DT)
+    T_ref, Y_ref = gas.T, gas.Y.copy()
+
+    # One failure: relaxation done again with atol = 1e-20
+    monkeypatch.setattr(hfrd.ct, "ReactorNet", failing_reactor_net(1))
+    T_relax, Y_relax = relax_state(gas, T, P, Y, N_RELAX * DT)
+    np.testing.assert_allclose(T_relax, T_ref, rtol=1e-12)
+    np.testing.assert_allclose(Y_relax, Y_ref, rtol=1e-10, atol=1e-30)
+
+    # Two failures: None
+    monkeypatch.setattr(hfrd.ct, "ReactorNet", failing_reactor_net(2))
+    assert relax_state(gas, T, P, Y, N_RELAX * DT) is None

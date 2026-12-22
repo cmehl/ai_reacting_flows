@@ -13,7 +13,7 @@ With skip_initial_state, the initial mixture of each reactor is not stored, the 
 With augment_data, the perturbed states have mass fractions of elements in the range of the flamelet states, and
 a temperature and a mass fraction of N2 within 1/8 of their range in the flamelet states from their flamelet state.
 With augment_relaxation_steps n, the perturbed states are those without relaxation advanced with Cantera over n
-time steps.
+time steps; a perturbed state whose relaxation fails is dropped, the others are unchanged.
 With pyrolysis, the reactors start from the pure fuel, have reactor type 3, and their test conditions
 (sim_test_0D_pyro.csv) are read as conditions of the 0D_pyrolysis tests; augmentation works with ignition and
 pyrolysis reactors together.
@@ -23,6 +23,7 @@ Independent of the other tests.
 import os
 import numpy as np
 import cantera as ct
+from ai_reacting_flows.flmts_reactors_data_gen import database_flmts
 from ai_reacting_flows.flmts_reactors_data_gen.database_flmts import DatabaseFlamelets
 from ai_reacting_flows.tools.utilities import get_elements_matrix
 from ai_reacting_flows.ann_model_generation.NN_testing import read_conditions_file
@@ -179,6 +180,43 @@ def test_flamelets_0D_augmentation_relaxation(tmp_path):
         np.testing.assert_allclose(row_r["Temperature"], gas.T, rtol=1e-6)
         np.testing.assert_allclose(row_r[gas.species_names].to_numpy(dtype=float), gas.Y, rtol=1e-4, atol=1e-10)
         np.testing.assert_allclose(row_r["enthalpy"], gas.enthalpy_mass, rtol=1e-6, atol=1.0)
+
+
+def test_flamelets_0D_augmentation_relaxation_failure(tmp_path, monkeypatch):
+    os.chdir(tmp_path)
+    os.mkdir("FLAMELETS_DTB_TEST")
+    params_relax = dict(params, augment_relaxation_steps=2)
+
+    # Augmentation with relaxation
+    dtb = DatabaseFlamelets(params_relax, dc.DummyComm())
+    dtb.compute_0d_reactors(dict(zerod_params, solve_mode="dt_cfd"))
+    dtb.augment_data()
+    reference = dtb.df_augmented
+
+    # Same augmentation, relaxation failing for the perturbed states above T_FAIL [K]
+    T_FAIL = 2000.0
+    relax_state = database_flmts.relax_state
+
+    def failing_relax_state(gas, T, P, Y, time):
+        if T > T_FAIL:
+            return None
+        return relax_state(gas, T, P, Y, time)
+
+    monkeypatch.setattr(database_flmts, "relax_state", failing_relax_state)
+    dtb = DatabaseFlamelets(params_relax, dc.DummyComm())
+    dtb.compute_0d_reactors(dict(zerod_params, solve_mode="dt_cfd"))
+    dtb.augment_data()
+    augmented = dtb.df_augmented
+
+    # Failed states dropped, the others unchanged
+    dtb0 = DatabaseFlamelets(params, dc.DummyComm())
+    dtb0.compute_0d_reactors(dict(zerod_params, solve_mode="dt_cfd"))
+    dtb0.augment_data()
+    unrelaxed = dtb0.df_augmented
+    failed = unrelaxed.index[unrelaxed["Temperature"] > T_FAIL]
+    assert 0 < len(failed) < len(unrelaxed)
+    assert np.array_equal(augmented.index, reference.index.difference(failed))
+    np.testing.assert_array_equal(augmented.to_numpy(), reference.loc[augmented.index].to_numpy())
 
 
 def test_flamelets_0D_pyrolysis(tmp_path):
