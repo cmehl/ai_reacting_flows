@@ -26,8 +26,8 @@ each folder (`dtb_processing.yaml`, `dtb_processing_aug.yaml`): 3 k-means cluste
 After installing the package (see the main `README.md`), replace `X` with the number of cores:
 
 ```bash
-mpirun -n X python generate_0D_dtb.py                              # FLAMELETS_DTB_NH3_0D_1D_BENCH
-mpirun -n X python generate_0D_dtb.py dtb_params_flmts_aug.yaml    # FLAMELETS_DTB_NH3_0D_1D_BENCH_AUG
+mpirun -n X python -m mpi4py generate_0D_dtb.py                              # FLAMELETS_DTB_NH3_0D_1D_BENCH
+mpirun -n X python -m mpi4py generate_0D_dtb.py dtb_params_flmts_aug.yaml    # FLAMELETS_DTB_NH3_0D_1D_BENCH_AUG
 python dtb_processing.py
 python dtb_processing.py dtb_processing_aug.yaml
 python ann_model_learning.py

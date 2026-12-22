@@ -816,7 +816,8 @@ class DatabaseFlamelets(object):
         states of the perturbation are the flamelet states of the same reactor type.
 
         With augment_relaxation_steps n > 0, the perturbed state is relaxed with Cantera over n time_step [s] (fast
-        species back to their values for the perturbed slow variables, see tools/hfrd.py); the relaxed state is kept.
+        species back to their values for the perturbed slow variables, see tools/hfrd.py); the relaxed state is kept, or
+        dropped if the relaxation fails.
         The heat release rate [W/m3] of a perturbed state is recomputed; its progress variable [-] is the one of
         its flamelet state.
         """
@@ -869,7 +870,14 @@ class DatabaseFlamelets(object):
 
             # Relaxation of the perturbed state over augment_relaxation_steps time steps
             if self.augment_relaxation_steps > 0:
-                Tnew, Yknew = relax_state(gas, Tnew, p, Yknew, self.augment_relaxation_steps * self.time_step)
+                relaxed = relax_state(gas, Tnew, p, Yknew, self.augment_relaxation_steps * self.time_step)
+
+                # Failure of CVODE: perturbed state dropped
+                if relaxed is None:
+                    print(f"[rank {self.rank}] state {i} (T = {T:.1f} K): relaxation failed, perturbed state dropped")
+                    continue
+
+                Tnew, Yknew = relaxed
 
             # Enthalpy [J/kg] of the new state
             gas.TPY = Tnew, p, Yknew

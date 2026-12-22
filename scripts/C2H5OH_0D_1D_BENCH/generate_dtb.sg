@@ -16,4 +16,4 @@ ulimit -s unlimited
 
 PARAMS_FILE=${1:-dtb_params_flmts.yaml}
 
-mpirun -np $SLURM_NTASKS python generate_0D_dtb.py $PARAMS_FILE
+mpirun -np $SLURM_NTASKS python -m mpi4py generate_0D_dtb.py $PARAMS_FILE

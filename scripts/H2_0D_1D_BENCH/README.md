@@ -20,7 +20,7 @@ model is written in `MODELS/MODEL_<model_name_suffix>/`.
 After installing the package (see the main `README.md`), replace `X` with the number of cores:
 
 ```bash
-mpirun -n X python generate_0D_dtb.py
+mpirun -n X python -m mpi4py generate_0D_dtb.py
 python dtb_processing.py
 python ann_model_learning.py
 mpirun -n X python ann_model_testing.py

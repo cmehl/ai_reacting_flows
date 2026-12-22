@@ -1149,7 +1149,7 @@ class ParticlesCloud(object):
 
         With augment_relaxation_steps n > 0, the perturbed state is first relaxed with Cantera over n dt [s] of its
         iteration (fast species back to their values for the perturbed slow variables, see tools/hfrd.py); the relaxed
-        state is the input X. The state X is advanced with Cantera (constant pressure reactor) over the time step dt [s]
+        state is the input X (perturbed state dropped if the relaxation fails). The state X is advanced with Cantera (constant pressure reactor) over the time step dt [s]
         of its iteration. Relaxation and step are frozen if the temperature is below T_threshold [K] (as in
         Particle.react). The X, Y pairs are
         appended to X and Y of the iteration (all_states, used for post-processing, is unchanged).
@@ -1195,7 +1195,14 @@ class ParticlesCloud(object):
             if self.augment_relaxation_steps > 0:
                 if T_new > self.T_threshold:
                     time_relax = self.augment_relaxation_steps * self.dt[iteration_of_state[k]]
-                    T_new, Y_new = relax_state(self.gas, T_new, P, Y_new, time_relax)
+                    relaxed = relax_state(self.gas, T_new, P, Y_new, time_relax)
+
+                    # Failure of CVODE: perturbed state dropped
+                    if relaxed is None:
+                        print(f"[rank {self.rank}] state {k} (T = {T:.1f} K): relaxation failed, perturbed state dropped")
+                        continue
+
+                    T_new, Y_new = relaxed
 
             # Heat release rate [W/m3] of the perturbed state, as in Particle.compute_heat_release_rate
             self.gas.TPY = T_new, P, Y_new
