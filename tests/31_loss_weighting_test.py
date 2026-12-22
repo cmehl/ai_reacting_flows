@@ -107,9 +107,9 @@ def test_loss_weighting_training(tmp_path):
     set_learning(tmp_path, loss_weighting_p=p, loss_weighting_eps=eps, loss_weighting_q=0.5, loss_weighting_min_count=5)
 
     manager = NN_manager()
-    _, _, Y_train, _ = manager.read_training_data(0)
-    _, _, Ym, Yv = manager.get_scalers_stats(0)
-    W, _, Omega = manager._loss_weights(Y_train, Ym, np.sqrt(Yv))
+    X_train, _, Y_train, _ = manager.read_training_data(0)
+    Xm, Xv, Ym, Yv = manager.get_scalers_stats(0)
+    W, _, Omega = manager._loss_weights(X_train, Y_train, Xm, np.sqrt(Xv), Ym, np.sqrt(Yv))
     assert W.shape == (len(Y_train), 1)
 
     # Increments of ln Y from the Cantera mass fractions (N2 removed), scaled by their standard deviations
@@ -160,9 +160,9 @@ def test_species_loss_weighting_training(tmp_path):
     set_learning(tmp_path, loss_weighting_p=p, loss_weighting_eps=eps, loss_weighting_per_species=True)
 
     manager = NN_manager()
-    _, _, Y_train, _ = manager.read_training_data(0)
-    _, _, Ym, Yv = manager.get_scalers_stats(0)
-    W, refs, _ = manager._loss_weights(Y_train, Ym, np.sqrt(Yv))
+    X_train, _, Y_train, _ = manager.read_training_data(0)
+    Xm, Xv, Ym, Yv = manager.get_scalers_stats(0)
+    W, refs, _ = manager._loss_weights(X_train, Y_train, Xm, np.sqrt(Xv), Ym, np.sqrt(Yv))
 
     # Weights from the increments of ln Y of the Cantera mass fractions (N2 removed)
     i_N2 = ct.Solution(mech_file).species_index("N2")
@@ -210,9 +210,9 @@ def test_species_loss_weighting_global_training(tmp_path):
                  loss_weighting_normalization="global")
 
     manager = NN_manager()
-    _, _, Y_train, _ = manager.read_training_data(0)
-    _, _, Ym, Yv = manager.get_scalers_stats(0)
-    W, _, _ = manager._loss_weights(Y_train, Ym, np.sqrt(Yv))
+    X_train, _, Y_train, _ = manager.read_training_data(0)
+    Xm, Xv, Ym, Yv = manager.get_scalers_stats(0)
+    W, _, _ = manager._loss_weights(X_train, Y_train, Xm, np.sqrt(Xv), Ym, np.sqrt(Yv))
 
     omega = transforms.unscale(Y_train, Ym, np.sqrt(Yv))
     W_ref, _ = species_increment_weights(omega, np.sqrt(Yv), p, eps, normalization="global")

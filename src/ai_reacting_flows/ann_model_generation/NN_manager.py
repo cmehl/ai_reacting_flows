@@ -66,7 +66,8 @@ class NN_manager():
         self.rollout = params.get("rollout", False)   # Databases processed before rollout do not have this parameter
         self.threshold = params["threshold"]
         # Floor of the outputs [-], below the floor of the inputs with floor_margin (0 for older databases)
-        self.threshold_Y = self.threshold * np.exp(-params.get("floor_margin", 0.0))
+        self.floor_margin = params.get("floor_margin", 0.0)
+        self.threshold_Y = self.threshold * np.exp(-self.floor_margin)
         self.remove_N2 = not params["with_N_chemistry"]
         self.log_transform_X = params["log_transform_X"]
         self.log_transform_Y = params["log_transform_Y"]
@@ -433,17 +434,37 @@ class NN_manager():
         return losses.mean(dim=1)
 
 
-    def _loss_weights(self, Y, Yscaler_mean, Yscaler_std, ref=None):
-        """Increment weights of the points of scaled outputs Y (numpy array): (n, 1), or (n, n_species) with
-        loss_weighting_per_species. Also returns the reference of the training points (bins and normalization; one
+    def _increments(self, X, Y, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std):
+        """Increments of the points of scaled inputs X and outputs Y (numpy arrays), (n, n_species): the unscaled
+        targets omega, and omega_0, the same without the floor margin (equal to omega if floor_margin is 0). Omega
+        is computed from omega_0, otherwise the -m of every species staying at the floor dominates it
+        (docs/theory.md)."""
+
+        omega = transforms.unscale(Y, Yscaler_mean, Yscaler_std)
+
+        # No floor margin: the targets are the increments
+        if self.floor_margin == 0.0:
+            return omega, omega
+
+        sl = slice(1, -1) if self.dt_var else slice(1, None)    # Species columns of X (time step last with dt_var)
+        x_species_t = transforms.unscale(X[:, sl], Xscaler_mean[sl], Xscaler_std[sl])
+        omega_0 = transforms.increments_without_margin(omega, x_species_t, self.species_ANN, self.threshold,
+                                                       self.log_excluded_species)
+
+        return omega, omega_0
+
+
+    def _loss_weights(self, X, Y, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std, ref=None):
+        """Increment weights of the points of scaled inputs X and outputs Y (numpy arrays): (n, 1), or (n, n_species)
+        with loss_weighting_per_species. Also returns the reference of the training points (bins and normalization; one
         per species with loss_weighting_per_species) and the norms Omega (n) of their scaled increments (see
         tools/loss_weighting.py). ref: reference of the training points, None to compute it."""
 
-        # Increments of ln Y_k, scaled by their standard deviations (mean not removed)
-        omega = transforms.unscale(Y, Yscaler_mean, Yscaler_std)
-        Omega = increment_norm(omega, Yscaler_std)
+        # Increments of ln Y_k: targets, and without the floor margin for Omega, scaled by their standard deviations
+        omega, omega_0 = self._increments(X, Y, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std)
+        Omega = increment_norm(omega_0, Yscaler_std)
 
-        # One weight per point and per species, from the increment of each species
+        # One weight per point and per species, from the increment of each species (the target, with the margin)
         if self.loss_weighting_per_species:
             w, ref = species_increment_weights(omega, Yscaler_std, self.loss_weighting_p, self.loss_weighting_eps,
                                                self.loss_weighting_q, self.loss_weighting_min_count, ref,
@@ -544,8 +565,8 @@ class NN_manager():
         # Increment weights of the loss (None: usual loss), validation normalized as training
         W_train, W_val = None, None
         if self.loss_weighting:
-            W_train, ref, Omega = self._loss_weights(Y_train, Yscaler_mean, Yscaler_std)
-            W_val, _, _ = self._loss_weights(Y_val, Yscaler_mean, Yscaler_std, ref)
+            W_train, ref, Omega = self._loss_weights(X_train, Y_train, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std)
+            W_val, _, _ = self._loss_weights(X_val, Y_val, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std, ref)
 
             msg = (f"LOSS_WEIGHTS cluster={i_cluster}, min={W_train.min():.3e}, max={W_train.max():.3e}, "
                    f"effective_fraction={effective_fraction(W_train):.3f}, "
@@ -570,6 +591,7 @@ class NN_manager():
         # Diagnostics of the balance of the training (training_diagnostics.py): folder, progress variable of the validation points
         folder = f"{self.directory}/training/cluster_{i_cluster}"
         progvar_val = self.read_progvar_val(i_cluster)
+        _, omega_val = self._increments(X_val, Y_val, Xscaler_mean, Xscaler_std, Yscaler_mean, Yscaler_std)
 
         X_train = torch.tensor(X_train, dtype=self.dtype)
         Y_train = torch.tensor(Y_train, dtype=self.dtype)
@@ -807,7 +829,7 @@ class NN_manager():
 
             # Diagnostics of the balance of the training at the selected epochs
             if self.output_omegas and epoch in self.omega_diagnostics_epochs:
-                increment_diagnostics(folder, self._log, i_cluster, model, point_losses, X_val, Y_val, Yscaler_mean, Yscaler_std,
+                increment_diagnostics(folder, self._log, i_cluster, model, point_losses, X_val, Y_val, omega_val, Yscaler_std,
                                       progvar_val, f"epoch{epoch:05d}")
 
         # Restore best model (based on validation loss) before returning
@@ -816,7 +838,7 @@ class NN_manager():
 
         # Postprocessing: diagnostics of the balance of the training for the best model
         if self.output_omegas:
-            increment_diagnostics(folder, self._log, i_cluster, model, point_losses, X_val, Y_val, Yscaler_mean, Yscaler_std,
+            increment_diagnostics(folder, self._log, i_cluster, model, point_losses, X_val, Y_val, omega_val, Yscaler_std,
                                   progvar_val, f"best_epoch{best_epoch:05d}")
 
         # Postprocessing: validation loss of each step of the rollout, with the best model

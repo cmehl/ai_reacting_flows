@@ -88,9 +88,6 @@ class NNInference():
         # Box-Cox parameter (kept consistent with NN_manager)
         self.lambda_bct = params["lambda_bct"]
         self.threshold = params["threshold"]
-        # Floor of the training outputs [-] (floor_margin, 0 for older databases): not used by the step itself, whose
-        # inputs are clipped to threshold; used by the diagnostics of NNTesting that rebuild the increments
-        self.threshold_Y = self.threshold * np.exp(-params.get("floor_margin", 0.0))
         self.remove_N2 = not params["with_N_chemistry"]
         self.output_omegas = params["output_omegas"]
         # General list of species for which input/output log/BCT should be

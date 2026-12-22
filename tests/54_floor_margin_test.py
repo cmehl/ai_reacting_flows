@@ -12,6 +12,8 @@ Check, on the unscaled targets ln max(Y(t+dt), threshold e^-m) - ln max(Y(t), th
 - "rises" and "above": same targets with and without margin;
 - "falls" (to below threshold e^-m): target lowered by m with the margin;
 - the inputs are unchanged and floor_margin is stored with the processing parameters;
+- the increments without margin (increments_without_margin, used for Omega in training) are the targets without
+  margin, and the Omega of processing (_Omega) is unchanged by the margin;
 - floor_margin without increments of log mass fractions stops the processing.
 
 Independent of the other tests.
@@ -131,6 +133,29 @@ def test_floor_margin_targets(tmp_path):
 
     # Falls: the margin lowers the target by m (Y(t+dt) below threshold e^-m in all points)
     np.testing.assert_allclose(y1[:, i["OH"]], y0[:, i["OH"]] - MARGIN, rtol=1e-8)
+
+    # Increments without margin (Omega of the loss weights and training diagnostics): the targets without margin
+    omega_0 = transforms.increments_without_margin(y1, x1[:, 1:], species_ann, THRESHOLD, [])
+    np.testing.assert_allclose(omega_0, y0, rtol=1e-8, atol=1e-8)
+
+
+def test_floor_margin_Omega_processing(tmp_path):
+    """Omega of processing (undersampling, plots) from the increments without margin: same with and without it."""
+
+    Omega = {}
+    for floor_margin in [0.0, MARGIN]:
+        folder = tmp_path / f"margin_{floor_margin}"
+        os.makedirs(folder)
+        os.chdir(folder)
+        with open("dtb_processing.yaml", "w") as file:
+            yaml.dump(processing_parameters(floor_margin), file, default_flow_style=False)
+        write_synthetic_database(folder / "STOCH_DTB_TEST")
+
+        dtb = LearningDatabase()
+        dtb.get_database_from_h5()
+        Omega[floor_margin] = dtb._Omega()
+
+    np.testing.assert_allclose(Omega[MARGIN], Omega[0.0], rtol=1e-12)
 
 
 @pytest.mark.parametrize("log_transform, output_omegas", [(2, True), (1, False)])

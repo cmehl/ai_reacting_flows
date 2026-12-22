@@ -237,12 +237,12 @@ def test_rollout_loss_weighting(tmp_path, per_species):
         return torch.tensor(a, dtype=torch.float64, device=device)
 
     # Weights of the validation points, with the bins and normalization of the training points
-    _, X_val, Y_train, Y_val = manager.read_training_data(0)
+    X_train, X_val, Y_train, Y_val = manager.read_training_data(0)
     _, Y_rollout_val, _, Y_N2_val = manager.read_rollout_data(0)
     Xm, Xv, Ym, Yv = manager.get_scalers_stats(0)
     X_std, Y_std = np.sqrt(Xv), np.sqrt(Yv)
-    _, ref, _ = manager._loss_weights(Y_train, Ym, Y_std)
-    W_val, _, _ = manager._loss_weights(Y_val, Ym, Y_std, ref)
+    _, ref, _ = manager._loss_weights(X_train, Y_train, Xm, X_std, Ym, Y_std)
+    W_val, _, _ = manager._loss_weights(X_val, Y_val, Xm, X_std, Ym, Y_std, ref)
     assert W_val.max() / W_val.min() > 2.0
     assert W_val.shape == ((len(X_val), Y_val.shape[1]) if per_species else (len(X_val), 1))
 

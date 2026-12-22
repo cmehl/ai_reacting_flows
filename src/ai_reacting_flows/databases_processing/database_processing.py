@@ -818,7 +818,7 @@ class LearningDatabase(object):
         species = [spec for spec in self.species_names if self.with_N_chemistry or spec != "N2"]
         Y_t = transforms.transform_species(self.X[species].values, species, self.log_transform_Y, self.threshold,
                                            self.lambda_bct, self.log_excluded_species)
-        Y_t_dt = transforms.transform_species(self.Y[species].values, species, self.log_transform_Y, self.threshold_Y,
+        Y_t_dt = transforms.transform_species(self.Y[species].values, species, self.log_transform_Y, self.threshold,
                                               self.lambda_bct, self.log_excluded_species)
         omega = Y_t_dt - Y_t
 

@@ -210,6 +210,19 @@ def Yk_to_output(x_species_t, Y, species, output_omegas, log_transform_X, log_tr
         return transform_species(Y, species, log_transform_Y, threshold, lambda_bct, log_excluded_species)
 
 
+def increments_without_margin(omega, x_species_t, species, threshold, log_excluded_species):
+    """Increments omega (n_points, n_species) of ln Y_k (log_transform_Y: 1) with the output floor at threshold [-],
+    as without floor_margin: max(omega_k, ln(threshold) - x_k), with x_species_t the unscaled species inputs (ln Y_k
+    at t). The targets -m of the species staying below the threshold become 0 (docs/theory.md). Numpy arrays."""
+
+    omega_0 = np.array(omega, dtype=float)
+    cols = transformed_columns(species, log_excluded_species)
+
+    omega_0[:, cols] = np.maximum(omega_0[:, cols], np.log(threshold) - x_species_t[:, cols])
+
+    return omega_0
+
+
 #==============================================================================
 # K-MEANS FEATURES
 #==============================================================================

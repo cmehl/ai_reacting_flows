@@ -20,7 +20,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 import torch
 
-import ai_reacting_flows.tools.transforms as transforms
 from ai_reacting_flows.tools.loss_weighting import increment_norm, error_per_decade, Omega_decades
 from ai_reacting_flows.tools.gradient_shares import bin_gradients
 
@@ -28,14 +27,15 @@ from ai_reacting_flows.tools.gradient_shares import bin_gradients
 N_PROGVAR_BINS = 20
 
 
-def increment_diagnostics(folder, log, i_cluster, model, point_losses, X_val, Y_val, Yscaler_mean, Yscaler_std, progvar, tag):
+def increment_diagnostics(folder, log, i_cluster, model, point_losses, X_val, Y_val, omega_val, Yscaler_std, progvar, tag):
     """All the diagnostics of one model, for outputs that are increments.
 
     folder: training/cluster_<i> of the model, log: function writing a line in the training log
     point_losses: function of the indices of validation points returning their training losses (one step: type of
     loss, element projection and loss weights as in training; NN_manager._point_losses), whose mean is the loss
-    X_val, Y_val: scaled inputs and outputs of the validation points (tensors), Yscaler_mean, Yscaler_std: scalers of
-    the outputs (tensors)
+    X_val, Y_val: scaled inputs and outputs of the validation points (tensors)
+    omega_val: unscaled increments of the validation points without the floor margin (NN_manager._increments) (numpy,
+    n x n_species), Yscaler_std: standard deviations of the outputs (tensor)
     progvar: progress variable [-] of the validation points (n), None if not stored in training_data.h5
     tag: epoch of the model, in the log lines and the names of the plots (e.g. epoch00100, or best_epoch00480)
     """
@@ -50,11 +50,8 @@ def increment_diagnostics(folder, log, i_cluster, model, point_losses, X_val, Y_
     model.train()
     err = torch.linalg.norm(r, dim=1).cpu().numpy()
 
-    std = Yscaler_std.cpu().numpy()
-    omega = transforms.unscale(Y_val.cpu().numpy(), Yscaler_mean.cpu().numpy(), std)
-
     # Errors per decade of Omega
-    Omega = increment_norm(omega, std)
+    Omega = increment_norm(omega_val, Yscaler_std.cpu().numpy())
     rows = error_per_decade(Omega, err, loss)
     log_error_per_decade(log, i_cluster, err, rows, tag)
     plot_error_vs_Omega(folder, rows, tag)
