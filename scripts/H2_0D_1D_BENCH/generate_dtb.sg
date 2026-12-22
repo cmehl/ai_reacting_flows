@@ -12,4 +12,4 @@ set -x
 ulimit -s unlimited
 
 #
-mpirun -np 64 python generate_0D_dtb.py
+mpirun -np 64 python -m mpi4py generate_0D_dtb.py

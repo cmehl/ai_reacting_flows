@@ -55,6 +55,8 @@ python ann_model_learning.py               # 3. training                 (networ
 mpirun -n X python ann_model_testing.py    # 4. testing on simple cases  (nn_testing.yaml)
 ```
 
+On a cluster, `mpirun -n X python -m mpi4py <script>` stops all ranks if one raises an exception; with `python <script>`, the other ranks wait until the job time limit ([MPI](docs/mpi.md)).
+
 ## 1. Database generation
 
 + **Stochastic reactors**: 0-D stochastic particles following [Wan *et al.*](https://www.sciencedirect.com/science/article/pii/S0010218020302170). Each particle is a chemical state; particles mix (CURL, CURL_MODIFIED, CURL_MODIFIED_DD (work in progress), EMST_SIMPLIFIED or EMST_POPE models, see [theory](docs/theory.md#emst-mixing-model-emst_pope)) to mimic diffusion. By default the reactor is closed; with `residence_time`, particles are renewed to their inlet state, so that fresh gases keep mixing with hot products (example: `scripts/H2_IGN_KERNEL_RESIDENCE_TIME`). `generate_stochastic_database(comm, params_file)` reads another inputs file if given (copied as `dtb_params.yaml` in the database folder), e.g. `mpirun -n X python generate_stoch_dtb.py dtb_params_ann.yaml` in `scripts/H2_IGN_KERNEL` (ANN chemistry).

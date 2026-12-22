@@ -3,6 +3,8 @@ MPI parallelism
 
 How the work is shared between MPI ranks in ARF, and how the ranks exchange data. The [README](../README.md) describes how to launch the runs (`mpirun -n X python ...`).
 
+A Python exception on one rank does not stop the other ranks: they wait forever in the next collective call (gather, bcast), at 100 % CPU, until the job time limit. With `mpirun -n X python -m mpi4py script.py` (used in the `generate_dtb.sg` of the benches), an uncaught exception calls `MPI_Abort` and stops all ranks.
+
 MPI is used in the three database generation steps and in testing:
 
 + [Stochastic reactors](#stochastic-reactors) (`particles_cloud.py`): chemistry and derived variables of the particles
